@@ -184,3 +184,17 @@ If any step fails on Windows, check **`build_exe.log`** in the project root (the
 - **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide Icons, JSZip, PDF.js, IndexedDB, HTML5 Canvas, Web Audio API, MediaRecorder
 - **Backend:** Node.js 22, Express 4, `@google/genai`, `dotenv`
 - **Desktop Packaging:** Electron, `electron-builder`, `esbuild`
+
+---
+
+## Support the Project
+
+If **Webtoon Studio** helped you and you would like to support the development of more free tools, you can contribute using any of the wallets below:
+
+- **Ethereum:** `0x933A7114E944717687365f644094E36e7ffD4B0C`
+- **Bitcoin:** `bc1qsudugrr045h0qewf3z5hqrwda32zyz6r4kfke3`
+- **Arbitrum:** `0x933A7114E944717687365f644094E36e7ffD4B0C`
+- **BNB Chain:** `0x933A7114E944717687365f644094E36e7ffD4B0C`
+- **Polygon:** `0x933A7114E944717687365f644094E36e7ffD4B0C`
+
+Thank you for your support!
