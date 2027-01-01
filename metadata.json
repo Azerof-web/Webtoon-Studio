@@ -1,0 +1,6 @@
+{
+  "name": "Webtoon Studio",
+  "description": "Estúdio completo para criar vídeos narrados de manhwas com corte automático de cenas, limpeza de balões (inpainting), roteiro com IA, tradução multi-idioma, narração e editor de vídeo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

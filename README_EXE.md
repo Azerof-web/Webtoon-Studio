@@ -1,0 +1,22 @@
+# Como gerar o executável Windows (.exe) do Webtoon Studio
+
+Este projeto já vem com Electron (`electron/main.cjs`), `electron-builder.json`, script de empacotamento multiplataforma (`scripts/build-server.mjs`) e o atalho **`criar_exe.bat`**.
+
+## Requisitos no Windows
+- **Node.js 22 LTS** ou superior instalado (`node -v`).
+
+## Passo a passo (1 clique)
+1. Baixe o novo `.zip` do projeto e extraia em uma pasta (ex.: `Desktop\WebtoonStudio`).
+2. Dê dois cliques em **`criar_exe.bat`**.
+3. Ele vai automaticamente:
+   - Instalar as dependências do projeto e o Electron;
+   - Compilar a interface web (`dist/`) e o servidor interno (`dist-server/server.mjs`);
+   - Gerar os executáveis na pasta **`release\`** e copiar o arquivo `.env` para lá.
+4. Abra **`release\.env`** no Bloco de Notas e preencha:
+   - `GEMINI_API_KEY` (obrigatória)
+   - `ELEVENLABS_API_KEY` (opcional)
+   - `OPENAI_API_KEY` (opcional)
+5. Dê dois cliques no **`Webtoon Studio 1.0.0.exe`** (portátil) ou instale usando **`Webtoon Studio Setup 1.0.0.exe`**.
+
+## Se algo der errado
+O script grava todo o histórico em **`build_exe.log`** na mesma pasta e mostra as últimas linhas na tela. Basta copiar essas linhas se precisar de ajuda!
