@@ -14,6 +14,19 @@
 
 ---
 
+## Demo Walkthrough
+
+A step-by-step walkthrough recorded directly from the real **Webtoon Studio** interface — covering chapter import, per-scene manual cropping, safe bubble cleaning (`Before / After`), Script & Director, Voice Preview, Narration, drag-and-drop Timeline, and video rendering.
+
+<div align="center">
+  <a href="public/promo/webtoon-studio-comercial-16x9.mp4">
+    <img src="public/promo/webtoon-studio-demo.gif" alt="Webtoon Studio workflow walkthrough" width="100%" />
+  </a>
+  <p><sub>Animated preview (2x speed, auto-plays on GitHub). Click the preview or <a href="public/promo/webtoon-studio-comercial-16x9.mp4">download the full HD MP4 (44.5s · 1280×720 · with audio)</a>.</sub></p>
+</div>
+
+---
+
 ## Overview
 
 **Webtoon Studio** streamlines the repetitive production work behind narrated manhwa/webtoon videos — slicing chapters, adjusting individual panel crops, cleaning speech-bubble text, syncing scenes and audio on a timeline, and exporting ready-to-publish videos — **while keeping your creative identity front and center**.
@@ -21,222 +34,6 @@
 Write your own scripts and record/import your own narration whenever you want; optional AI tools (Story Bible, script drafts, translation, bubble detection, and TTS voices) are there solely to speed up the workflow when you need them.
 
 It runs as a **full-stack web application** (React + Express) and can be packaged as a **standalone Windows desktop executable (`.exe`)** with Electron using a single script.
-
-> **Demo walkthrough video included:** `public/promo/webtoon-studio-comercial-16x9.mp4` (44.5s · 16:9 · 1280×720 · no narration — also playable and downloadable inside the in-app **Settings** modal).
-
----
-
-## Demo Walkthrough
-
-A step-by-step screen walkthrough recorded directly from the real **Webtoon Studio** interface — covering chapter import, per-scene manual cropping, safe bubble cleaning (`Before / After`), Script & Director, Voice Preview, Narration, drag-and-drop Timeline, and video rendering:
-
-
-https://github.com/user-attachments/assets/2f081b14-2fa0-47bd-8ce8-ee66b4d54ca8
-
-  
-  </head>
-  <body>
-    <div class="container">
-      <img
-        class="logo"
-        src="https://www.gstatic.com/images/branding/productlogos/ai_studio/v1/web-512dp/logo_ai_studio_color_1x_web_512dp.png"
-        alt="AI Studio Logo"
-        width="256"
-        height="256"
-      />
-      <div class="spinner"></div>
-      <div id="error-ui" class="hidden">
-        <div class="icon">
-          <svg
-            version="1.1"
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            width="48px"
-            height="48px"
-            fill="#D73A49"
-          >
-            <path
-              d="M12,2C6.486,2,2,6.486,2,12s4.486,10,10,10s10-4.486,10-10S17.514,2,12,2z M13,17h-2v-2h2V17z M13,13h-2V7h2V13z"
-            />
-          </svg>
-        </div>
-        <div id="stepOne" class="text-container">
-          <h1>Action required to load your app</h1>
-          <p>
-            It looks like your browser is blocking a required security cookie, which is common on
-            older versions of iOS and Safari.
-          </p>
-          <div class="button-container">
-            <button id="authInSeparateWindowButton" onclick="redirectToReturnUrl(true)">Authenticate in new window</button>
-          </div>
-        </div>
-        <div id="stepTwo" class="text-container hidden">
-          <h1>Action required to load your app</h1>
-          <p>
-            It looks like your browser is blocking a required security cookie, which is common on
-            older versions of iOS and Safari.
-          </p>
-          <div class="button-container">
-            <button id="interactButton" onclick="redirectToReturnUrl(false)">Close and continue</button>
-          </div>
-        </div>
-        <div id="stepThree" class="text-container hidden">
-          <h1>Almost there!</h1>
-          <p>
-            Grant permission for the required security cookie below.
-          </p>
-          <div class="button-container">
-            <button id="grantPermissionButton" onclick="grantStorageAccess()">Grant permission</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <script>
-      const AUTH_FLOW_TEST_COOKIE_NAME = '__SECURE-aistudio_auth_flow_may_set_cookies';
-      const COOKIE_VALUE = 'true';
-
-      function getCookie(name) {
-        const cookies = document.cookie.split(';');
-        for (let i = 0; i < cookies.length; i++) {
-          let cookie = cookies[i].trim();
-          if (cookie.startsWith(name + '=')) {
-            return cookie.substring(name.length + 1);
-          }
-        }
-        return null;
-      }
-
-      function setAuthFlowTestCookie() {
-        // Set the cookie's TTL to 1 minute. This is a short lived cookie because it is only used
-        // when the user does not have an auth token or their auth token needs to be reset.
-        // Making this cookie too long-lived allows the user to get into a state where they can't
-        // mint a new auth token.
-        document.cookie = `${AUTH_FLOW_TEST_COOKIE_NAME}=${COOKIE_VALUE}; Path=/; Secure; SameSite=None; Domain=${window.location.hostname}; Partitioned; Max-Age=60;`;
-      }
-
-      /**
-       * Returns true if the test cookie is set, false otherwise.
-       */
-      function authFlowTestCookieIsSet() {
-        return getCookie(AUTH_FLOW_TEST_COOKIE_NAME) === COOKIE_VALUE;
-      }
-
-      /**
-       * Returns the return_url query param as a URL if it has the same scheme and origin as this
-       * page, or null otherwise. The auth script only sends users here with a return url on the
-       * applet's own origin, so any other url (another site, or a scheme such as javascript:,
-       * data: or blob:) is rejected.
-       */
-      function getSameOriginReturnUrl() {
-        const returnUrlStr = new URLSearchParams(window.location.search).get('return_url');
-        if (!returnUrlStr) {
-          return null;
-        }
-        let returnUrl;
-        try {
-          returnUrl = new URL(returnUrlStr);
-        } catch (err) {
-          return null;
-        }
-        if (
-          returnUrl.protocol !== window.location.protocol ||
-          returnUrl.origin !== window.location.origin
-        ) {
-          return null;
-        }
-        return returnUrl;
-      }
-
-      /**
-       * Redirects to the return url. If autoClose is true, then the return url will be opened in a
-       * new window, and it will be closed automatically when the page loads.
-       * Options:
-       *   storageAccessGranted: if true, appends __storage_access_granted=1 to
-       *   the return url so the Lua auth script can set the test cookie
-       *   server-side (needed for Safari/iOS where document.cookie is blocked).
-       */
-      async function redirectToReturnUrl(autoClose, storageAccessGranted = false) {
-        const returnUrl = getSameOriginReturnUrl();
-        if (!returnUrl) {
-          console.error('Return URL blocked: it must be on the same origin as this page');
-          return;
-        }
-
-        if (storageAccessGranted) {
-          returnUrl.searchParams.set('__storage_access_granted', '1');
-        }
-
-        if (autoClose) {
-          returnUrl.searchParams.set('__auto_close', '1');
-          const url = new URL(window.location.href);
-          url.searchParams.set('return_url', returnUrl.toString());
-          // Land on the cookie check page first, so the user can interact with it before proceeding
-          // to the return url where cookies can be set.
-          window.open(url.toString(), '_blank');
-          const hasAccess = await document.hasStorageAccess();
-          document.querySelector('#stepOne').classList.add('hidden');
-          if (!hasAccess) {
-            document.querySelector('#stepThree').classList.remove('hidden');
-          } else {
-            window.location.reload();
-          }
-        } else {
-          window.location.href = returnUrl.toString();
-        }
-      }
-
-      /**
-       * Grants the browser permission to set cookies. If successful, then it redirects to the
-       * return url.
-       */
-      async function grantStorageAccess() {
-        try {
-          await document.requestStorageAccess();
-          // Recent Safari/iOS versions block document.cookie entirely in
-          // cross-site iframes, even after requestStorageAccess(). Only
-          // server-side Set-Cookie headers work. Signal to the Lua auth script
-          // via query param so it can set the test cookie server-side.
-          redirectToReturnUrl(false, /* storageAccessGranted= */ true);
-        } catch (err) {
-          console.log('error after button click: ', err);
-        }
-      }
-
-      /**
-       * Verifies that the browser can set cookies. If it can, then it redirects to the return url.
-       * If it can't, then it shows the error UI.
-       */
-      function verifyCanSetCookies() {
-        setAuthFlowTestCookie();
-        if (authFlowTestCookieIsSet()) {
-          // Check if we are on the auto-close flow, and if so show the interact button.
-          const returnUrl = getSameOriginReturnUrl();
-          const autoClose = returnUrl !== null && returnUrl.searchParams.has('__auto_close');
-          if (autoClose) {
-            document.querySelector('#stepOne').classList.add('hidden');
-            document.querySelector('#stepTwo').classList.remove('hidden');
-          } else {
-            redirectToReturnUrl(false);
-            return;
-          }
-        }
-        // The cookie could not be set, so initiate the recovery flow.
-        document.querySelector('.logo').classList.add('hidden');
-        document.querySelector('.spinner').classList.add('hidden');
-        document.querySelector('#error-ui').classList.remove('hidden');
-      }
-
-      // Start the cookie verification process.
-      verifyCanSetCookies();
-    </script>
-  </body>
-</html>
-
-
-
-
-
-
 
 ---
 
@@ -257,9 +54,10 @@ https://github.com/user-attachments/assets/2f081b14-2fa0-47bd-8ce8-ee66b4d54ca8
 - Manual retouch toolkit: **Magic Wand**, **Rectangle Wipe**, **AI Brush**, **Color Brush** (`Alt + Click` eyedropper), **Restore Brush**, **Edge Trimming**, **Before / After** split slider, Zoom, and Undo / Redo.
 
 ### 3. Script Generation, Director & Multi-Language Translation
-- **Write freely or use optional two-pass AI storytelling**:
-  - *Pass 1 (Story Bible)* reads the **full uncut original pages** in order to track **characters**, **glossary**, **running summary**, and **open questions**.
-  - *Pass 2 (Narration Script)* receives both the full page context and the original cropped scenes (before bubble cleaning) so dialogue remains readable.
+- **Write freely or use optional two-pass AI storytelling** (optimized for free-tier API quotas):
+  - *Pass 1 (Story Bible)* reads the **full uncut original pages** in **batches of up to 4 pages** (minimal reasoning) to track **characters**, **glossary**, **running summary**, and **open questions**.
+  - *Pass 2 (Narration Script)* writes up to **6 scenes per request** using the Story Bible context and cropped scenes (without duplicating full-page images to save tokens).
+  - **Incremental resume & rate-limit protection**: automatically skips pages already read and scenes that already have a PT-BR script, paces requests safely between batches, distinguishes per-minute limits from daily quota exhaustion (no blind retry storms), prevents double-clicks, and includes a **Cancel** button during processing.
 - **Narration Director**: keep your channel's own voice and storytelling identity.
   - Built-in presets: **Cronista de Impacto** (default high-momentum storytelling identity), **Cinema Sombrio**, and **Ágil para Shorts**.
   - Custom **script instructions** and dedicated **voice direction** (sent directly to TTS models to steer delivery).
@@ -365,7 +163,7 @@ If any step fails on Windows, check **`build_exe.log`** in the project root (the
 
 1. **Chapter** — Import a `.zip`/`.cbz`, `.pdf`, or images (or click the demo chapter button). Use the crop icon (**Adjust crop**) on any scene card to re-frame from its uncut original page without affecting other scenes, split/reorder panels, and toggle which scenes are active.
 2. **Clean** — Run safe **Auto-clean** / **Batch clean** (preserves already-cleaned scenes and protects faces/scenery), or touch up any speech bubble manually with the Magic Wand, Rectangle, AI Brush, Color Brush (`Alt+Click` eyedropper), or Restore Brush. Verify results with the **Before / After** slider.
-3. **Script** — Write your own script directly, or open **Director** to choose a preset / upload a `.txt` style guide and run the optional **Generate story bible and script**. Add emotion tags, rewrite individual scenes, or translate pending lines to any of the 7 languages.
+3. **Script** — Write your own script directly, or open **Director** to choose a preset / upload a `.txt` style guide and run the optional **Generate story bible and script** (batched with automatic resume if interrupted). Add emotion tags, rewrite individual scenes, or translate pending lines to any of the 7 languages.
 4. **Narration** — Pick your language and voice (Gemini TTS, ElevenLabs, or OpenAI TTS), click **Preview** to audition the voice with your active Director tone, click **Narrate all active scenes**, or upload your own recorded audio files to override specific scenes.
 5. **Editor** — Choose `16:9` or `9:16`, drag video clips to reorder, drag right edges to adjust durations, drag narration clips horizontally to fix timing or click **Align without overlap**, add optional background music/SFX, preview playback, and export your final video.
 
@@ -384,7 +182,7 @@ If any step fails on Windows, check **`build_exe.log`** in the project root (the
 
 ```text
 ├── electron/             # Electron main process, preload script, and app icons (.png / .ico)
-├── public/               # Static icon and included promo video (16:9 MP4)
+├── public/               # Static icon + promo assets (demo GIF & full HD 16:9 MP4)
 ├── scripts/              # Cross-platform server bundler (build-server.mjs)
 ├── src/
 │   ├── components/       # Workflow stages, Settings modal, and shared UI controls
