@@ -41,6 +41,7 @@ export default function App() {
   const [activeLang, setActiveLang] = useState<LangCode>("pt");
   const [selectedCleanId, setSelectedCleanId] = useState<string | null>(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [busyCancel, setBusyCancel] = useState<(() => void) | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [directorSignal, setDirectorSignal] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -242,6 +243,7 @@ export default function App() {
                 onUpdateProject={updateProject}
                 onToast={pushToast}
                 onBusyChange={setBusyLabel}
+                onBusyCancelChange={(fn) => setBusyCancel(() => fn)}
                 geminiReady={capabilities.geminiReady}
                 directorOpenSignal={directorSignal}
               />
@@ -292,6 +294,15 @@ export default function App() {
           <div className="studio-panel px-7 py-6 max-w-sm w-full text-center space-y-3">
             <Loader2 className="w-7 h-7 animate-spin text-[#ee6d00] mx-auto" />
             <p className="text-sm font-semibold text-[#202327]">{busyLabel}</p>
+            {busyCancel && (
+              <button
+                type="button"
+                onClick={busyCancel}
+                className="studio-btn px-4 py-1.5 text-xs"
+              >
+                Cancelar
+              </button>
+            )}
           </div>
         </div>
       )}

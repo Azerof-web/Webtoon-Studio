@@ -34,8 +34,42 @@ interface ScriptStageProps {
   onUpdateProject: (updater: (prev: StudioProject) => StudioProject) => void;
   onToast: (msg: string, type?: "ok" | "err" | "info") => void;
   onBusyChange: (label: string | null) => void;
+  onBusyCancelChange?: (fn: (() => void) | null) => void;
   geminiReady: boolean;
   directorOpenSignal?: number;
+}
+
+const BIBLE_BATCH_SIZE = 4;
+const SCRIPT_BATCH_SIZE = 6;
+const TRANSLATE_BATCH_SIZE = 8;
+const REQUEST_GAP_MS = 4000;
+
+interface ApiErrorPayload {
+  error?: string;
+  quotaType?: "daily" | "minute";
+  retryAfterSec?: number;
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Cancelado", "AbortError"));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException("Cancelado", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 export function ScriptStage({
@@ -45,6 +79,7 @@ export function ScriptStage({
   onUpdateProject,
   onToast,
   onBusyChange,
+  onBusyCancelChange,
   geminiReady,
   directorOpenSignal = 0,
 }: ScriptStageProps) {
@@ -54,11 +89,14 @@ export function ScriptStage({
   const [rewritePrompt, setRewritePrompt] = useState("");
   const [showBible, setShowBible] = useState(false);
   const [showStyle, setShowStyle] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [draftText, setDraftText] = useState<string>(
     project.scenes[0]?.scripts[activeLang] || ""
   );
   const styleUploadRef = useRef<HTMLInputElement>(null);
   const directorPanelRef = useRef<HTMLDivElement>(null);
+  const isRunningRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const prefs = { ...DEFAULT_API_PREFS, ...(project.apiPrefs || {}) };
   const activeDirectorName = project.directorName || DEFAULT_DIRECTOR_NAME;
@@ -127,7 +165,46 @@ export function ScriptStage({
     });
   }
 
+  async function postJsonWithQuotaWait<T extends ApiErrorPayload>(
+    url: string,
+    payload: unknown,
+    signal: AbortSignal,
+    fallbackError: string
+  ): Promise<T> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal,
+      });
+      const data = (await res.json()) as T;
+      if (res.ok) return data;
+
+      // Cota diária esgotada: para imediatamente sem gastar mais requisições
+      if (res.status === 429 && data.quotaType === "daily") {
+        throw new Error(data.error || fallbackError);
+      }
+
+      // Limite por minuto (RPM): aguarda apenas 1 vez com contagem regressiva visível
+      if (res.status === 429 && attempt === 0) {
+        const waitSec = Math.max(10, Math.min(45, data.retryAfterSec ?? 25));
+        for (let remaining = waitSec; remaining > 0; remaining--) {
+          onBusyChange(
+            `Limite por minuto da API atingido — aguardando ${remaining}s para retomar...`
+          );
+          await sleepWithAbort(1000, signal);
+        }
+        continue;
+      }
+
+      throw new Error(data.error || fallbackError);
+    }
+    throw new Error(fallbackError);
+  }
+
   async function handleGenerateBibleAndScript() {
+    if (isRunningRef.current) return;
     if (!geminiReady) {
       onToast("GEMINI_API_KEY não configurada no servidor.", "err");
       return;
@@ -137,10 +214,28 @@ export function ScriptStage({
       return;
     }
 
+    const pendingScenes = project.scenes.filter((s) => !s.scripts.pt?.trim());
+    if (pendingScenes.length === 0) {
+      onToast(
+        "Todas as cenas já têm roteiro em PT-BR. Limpe uma cena ou use Reescrever com IA para alterar.",
+        "info"
+      );
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    isRunningRef.current = true;
+    setIsGenerating(true);
+    onBusyCancelChange?.(() => controller.abort());
+
+    let madeRequest = false;
+    let savedScenes = 0;
+
     try {
-      // Passada 1: Ficha da obra (personagens, glossário, resumo, dúvidas)
+      // Passada 1: Ficha da obra em lotes de até 4 páginas (pula páginas já lidas)
       let currentBible: StoryBible = { ...project.bible };
-      const pagesToRead =
+      const allPages =
         project.pages.length > 0
           ? project.pages
           : project.scenes.map((s) => ({
@@ -151,76 +246,91 @@ export function ScriptStage({
               height: s.height,
             }));
 
-      for (let i = 0; i < pagesToRead.length; i++) {
-        const pg = pagesToRead[i];
-        onBusyChange(`Passada 1/2 — Lendo ${pg.name} (${i + 1}/${pagesToRead.length})...`);
-        const aiImg = await resizeDataUrlForAi(pg.dataUrl, prefs.aiImageMaxSize);
-        const res = await fetch("/api/story-bible", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+      const alreadyRead = new Set(currentBible.paginasLidas || []);
+      const pagesToRead = allPages.filter((pg) => !alreadyRead.has(pg.name));
+      const bibleBatchCount = Math.ceil(pagesToRead.length / BIBLE_BATCH_SIZE);
+
+      for (let i = 0; i < pagesToRead.length; i += BIBLE_BATCH_SIZE) {
+        if (madeRequest) await sleepWithAbort(REQUEST_GAP_MS, controller.signal);
+        const batch = pagesToRead.slice(i, i + BIBLE_BATCH_SIZE);
+        const batchNum = Math.floor(i / BIBLE_BATCH_SIZE) + 1;
+        onBusyChange(
+          `Passada 1/2 — Lendo lote ${batchNum}/${bibleBatchCount} (${batch.length} página${batch.length > 1 ? "s" : ""})...`
+        );
+
+        const aiImages = await Promise.all(
+          batch.map((pg) =>
+            resizeDataUrlForAi(pg.dataUrl, Math.min(prefs.aiImageMaxSize, 800))
+          )
+        );
+        madeRequest = true;
+        const data = await postJsonWithQuotaWait<
+          { ficha?: Omit<StoryBible, "paginasLidas"> } & ApiErrorPayload
+        >(
+          "/api/story-bible",
+          {
             currentBible,
-            images: [aiImg],
-            thinkingLevel: prefs.thinkingLevel,
-          }),
-        });
-        const data = (await res.json()) as { ficha?: Omit<StoryBible, "paginasLidas">; error?: string };
-        if (!res.ok) throw new Error(data.error || "Falha ao atualizar ficha.");
+            images: aiImages,
+          },
+          controller.signal,
+          "Falha ao atualizar ficha."
+        );
+
         if (data.ficha) {
           currentBible = {
             ...data.ficha,
-            paginasLidas: Array.from(new Set([...currentBible.paginasLidas, pg.name])),
+            paginasLidas: Array.from(
+              new Set([...currentBible.paginasLidas, ...batch.map((p) => p.name)])
+            ),
           };
           onUpdateProject((prev) => ({ ...prev, bible: currentBible }));
         }
       }
 
-      // Passada 2: Roteiro agrupado por página
-      const groups = new Map<string, typeof project.scenes>();
-      for (const sc of project.scenes) {
-        const list = groups.get(sc.pageId) || [];
-        list.push(sc);
-        groups.set(sc.pageId, list);
-      }
+      // Passada 2: Apenas cenas pendentes em lotes de até 6 (sem duplicar páginas inteiras)
+      const previousLines: string[] = project.scenes
+        .map((s) => (s.scripts.pt || "").trim())
+        .filter(Boolean)
+        .slice(-8);
 
-      const previousLines: string[] = [];
-      let pageIndex = 0;
-      for (const [pageId, scList] of groups.entries()) {
-        pageIndex++;
+      const scriptBatchCount = Math.ceil(pendingScenes.length / SCRIPT_BATCH_SIZE);
+      for (let i = 0; i < pendingScenes.length; i += SCRIPT_BATCH_SIZE) {
+        if (madeRequest) await sleepWithAbort(REQUEST_GAP_MS, controller.signal);
+        const batch = pendingScenes.slice(i, i + SCRIPT_BATCH_SIZE);
+        const batchNum = Math.floor(i / SCRIPT_BATCH_SIZE) + 1;
         onBusyChange(
-          `Passada 2/2 — Escrevendo narração da página ${pageIndex}/${groups.size}...`
-        );
-        const pageObj = project.pages.find((p) => p.id === pageId);
-        const pageImages = pageObj
-          ? [await resizeDataUrlForAi(pageObj.dataUrl, Math.min(prefs.aiImageMaxSize, 960))]
-          : [];
-        const sceneImages = await Promise.all(
-          scList.map((s) => resizeDataUrlForAi(s.originalUrl, prefs.aiImageMaxSize))
+          `Passada 2/2 — Escrevendo roteiro lote ${batchNum}/${scriptBatchCount} (${batch.length} cena${batch.length > 1 ? "s" : ""})...`
         );
 
-        const res = await fetch("/api/generate-script", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            pageImages,
+        const sceneImages = await Promise.all(
+          batch.map((s) => resizeDataUrlForAi(s.originalUrl, prefs.aiImageMaxSize))
+        );
+        madeRequest = true;
+        const data = await postJsonWithQuotaWait<{ falas?: string[] } & ApiErrorPayload>(
+          "/api/generate-script",
+          {
+            pageImages: [],
             sceneImages,
             bible: currentBible,
             styleGuide: project.styleGuide,
             previousLines,
             thinkingLevel: prefs.thinkingLevel,
-          }),
-        });
-        const data = (await res.json()) as { falas?: string[]; error?: string };
-        if (!res.ok) throw new Error(data.error || "Falha ao gerar roteiro.");
+          },
+          controller.signal,
+          "Falha ao gerar roteiro."
+        );
 
         const falas = data.falas || [];
         const map = new Map<string, string>();
-        scList.forEach((sc, idx) => {
+        batch.forEach((sc, idx) => {
           const line = falas[idx] || "";
-          map.set(sc.id, line);
-          if (line) previousLines.push(line);
+          if (line) {
+            map.set(sc.id, line);
+            previousLines.push(line);
+          }
         });
 
+        savedScenes += map.size;
         onUpdateProject((prev) => ({
           ...prev,
           scenes: prev.scenes.map((s) =>
@@ -235,15 +345,40 @@ export function ScriptStage({
         }
       }
 
-      onToast("Ficha da história e roteiro em português gerados com sucesso!", "ok");
+      onToast(
+        savedScenes > 0
+          ? `Roteiro gerado para ${savedScenes} cena(s) em português!`
+          : "Ficha atualizada, mas nenhuma fala nova foi retornada.",
+        savedScenes > 0 ? "ok" : "info"
+      );
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "Erro ao gerar roteiro.", "err");
+      if (isAbortError(err)) {
+        onToast(
+          savedScenes > 0
+            ? `Geração cancelada. ${savedScenes} cena(s) já foram salvas — clique novamente para continuar de onde parou.`
+            : "Geração cancelada.",
+          "info"
+        );
+      } else {
+        const msg = err instanceof Error ? err.message : "Erro ao gerar roteiro.";
+        onToast(
+          savedScenes > 0
+            ? `${msg} (${savedScenes} cena(s) já foram salvas; ao tentar de novo, continua de onde parou.)`
+            : msg,
+          "err"
+        );
+      }
     } finally {
+      isRunningRef.current = false;
+      abortRef.current = null;
+      setIsGenerating(false);
+      onBusyCancelChange?.(null);
       onBusyChange(null);
     }
   }
 
   async function handleTranslateIncremental() {
+    if (isRunningRef.current) return;
     if (activeLang === "pt") {
       onToast("Escolha um idioma diferente do português para traduzir.", "info");
       return;
@@ -269,25 +404,31 @@ export function ScriptStage({
       return;
     }
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+    isRunningRef.current = true;
+    setIsGenerating(true);
+    onBusyCancelChange?.(() => controller.abort());
+
+    const translatedMap = new Map<string, { text: string; hash: string }>();
     try {
-      const batchSize = 8;
-      const translatedMap = new Map<string, { text: string; hash: string }>();
-      for (let i = 0; i < targets.length; i += batchSize) {
-        const chunk = targets.slice(i, i + batchSize);
+      const batchCount = Math.ceil(targets.length / TRANSLATE_BATCH_SIZE);
+      for (let i = 0; i < targets.length; i += TRANSLATE_BATCH_SIZE) {
+        if (i > 0) await sleepWithAbort(REQUEST_GAP_MS, controller.signal);
+        const chunk = targets.slice(i, i + TRANSLATE_BATCH_SIZE);
         onBusyChange(
-          `Traduzindo lote ${Math.floor(i / batchSize) + 1}/${Math.ceil(targets.length / batchSize)} (${activeLang.toUpperCase()})...`
+          `Traduzindo lote ${Math.floor(i / TRANSLATE_BATCH_SIZE) + 1}/${batchCount} (${activeLang.toUpperCase()})...`
         );
-        const res = await fetch("/api/translate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const data = await postJsonWithQuotaWait<{ falas?: string[] } & ApiErrorPayload>(
+          "/api/translate",
+          {
             lines: chunk.map((c) => c.ptText),
             targetLang: activeLang,
             glossary: project.bible.glossario,
-          }),
-        });
-        const data = (await res.json()) as { falas?: string[]; error?: string };
-        if (!res.ok) throw new Error(data.error || "Erro ao traduzir.");
+          },
+          controller.signal,
+          "Erro ao traduzir."
+        );
         chunk.forEach((c, idx) => {
           translatedMap.set(c.id, { text: data.falas?.[idx] || "", hash: c.hash });
         });
@@ -315,8 +456,16 @@ export function ScriptStage({
         "ok"
       );
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "Falha na tradução.", "err");
+      if (isAbortError(err)) {
+        onToast("Tradução cancelada.", "info");
+      } else {
+        onToast(err instanceof Error ? err.message : "Falha na tradução.", "err");
+      }
     } finally {
+      isRunningRef.current = false;
+      abortRef.current = null;
+      setIsGenerating(false);
+      onBusyCancelChange?.(null);
       onBusyChange(null);
     }
   }
@@ -411,7 +560,8 @@ export function ScriptStage({
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            className="studio-btn-accent px-4 py-2 text-xs inline-flex items-center gap-2 whitespace-nowrap"
+            disabled={isGenerating}
+            className="studio-btn-accent px-4 py-2 text-xs inline-flex items-center gap-2 whitespace-nowrap disabled:opacity-60"
             onClick={handleGenerateBibleAndScript}
           >
             <Sparkles className="w-3.5 h-3.5" />
@@ -463,7 +613,8 @@ export function ScriptStage({
           {activeLang !== "pt" && (
             <button
               type="button"
-              className="studio-btn px-3.5 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+              disabled={isGenerating}
+              className="studio-btn px-3.5 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
               onClick={handleTranslateIncremental}
             >
               <Globe className="w-3.5 h-3.5 text-[#ee6d00]" />

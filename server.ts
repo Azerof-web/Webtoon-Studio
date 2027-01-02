@@ -71,9 +71,34 @@ function stripDataUrlPrefix(input: string): { data: string; mimeType: string } {
   return { mimeType: "image/jpeg", data: input || "" };
 }
 
-function getApiErrorMessage(err: unknown): { status: number; message: string } {
+interface ApiErrorInfo {
+  status: number;
+  message: string;
+  quotaType?: "daily" | "minute";
+  retryAfterSec?: number;
+}
+
+function extractRetryAfterSeconds(raw: string): number | undefined {
+  const matchRetryIn = /retry\s+in\s+([\d.]+)\s*s/i.exec(raw);
+  if (matchRetryIn) {
+    const secs = Math.ceil(Number(matchRetryIn[1]));
+    if (Number.isFinite(secs) && secs > 0) return Math.min(secs, 120);
+  }
+  const matchDelay = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i.exec(raw);
+  if (matchDelay) {
+    const secs = Math.ceil(Number(matchDelay[1]));
+    if (Number.isFinite(secs) && secs > 0) return Math.min(secs, 120);
+  }
+  return undefined;
+}
+
+function isDailyQuotaError(raw: string): boolean {
+  return /PerDay|per\s*day|daily|limit["']?\s*[:=]\s*0\b|GenerateRequestsPerDay/i.test(raw);
+}
+
+function getApiErrorMessage(err: unknown): ApiErrorInfo {
   const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes("API_KEY_INVALID") || raw.includes("400") && raw.toLowerCase().includes("api key")) {
+  if (raw.includes("API_KEY_INVALID") || (raw.includes("400") && raw.toLowerCase().includes("api key"))) {
     return {
       status: 401,
       message: "Chave da API inválida. Verifique GEMINI_API_KEY em chaves_api.txt (desktop) ou em Settings > Secrets (web).",
@@ -85,16 +110,44 @@ function getApiErrorMessage(err: unknown): { status: number; message: string } {
       message: "Sem permissão para acessar este modelo. Verifique GEMINI_API_KEY em Settings > Secrets.",
     };
   }
-  if (raw.includes("RESOURCE_EXHAUSTED") || raw.includes("429")) {
+  if (raw.includes("RESOURCE_EXHAUSTED") || raw.includes("429") || /TooManyRequests/i.test(raw)) {
+    if (isDailyQuotaError(raw)) {
+      return {
+        status: 429,
+        quotaType: "daily",
+        message:
+          "Cota diária gratuita da API Gemini atingida. Aguarde a renovação diária ou use uma chave com faturamento ativo.",
+      };
+    }
+    const retryAfterSec = extractRetryAfterSeconds(raw) ?? 25;
     return {
       status: 429,
-      message: "Limite de requisições atingido no momento. Aguarde alguns segundos e tente novamente.",
+      quotaType: "minute",
+      retryAfterSec,
+      message: `Limite por minuto da API Gemini atingido (429). Aguarde cerca de ${retryAfterSec}s e tente novamente.`,
+    };
+  }
+  if (raw.includes("503") || /UNAVAILABLE|overloaded/i.test(raw)) {
+    return {
+      status: 503,
+      message: "Servidores do Gemini temporariamente sobrecarregados (503). Aguarde alguns segundos e tente novamente.",
     };
   }
   return { status: 500, message: raw || "Erro interno ao processar requisição." };
 }
 
-async function withRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
+function sendApiError(res: express.Response, err: unknown) {
+  const info = getApiErrorMessage(err);
+  return res.status(info.status).json({
+    error: info.message,
+    quotaType: info.quotaType,
+    retryAfterSec: info.retryAfterSec,
+  });
+}
+
+// Não faz retry automático em 429 para evitar multiplicar chamadas e estourar ainda mais a cota gratuita.
+// Apenas 1 tentativa extra em erros transitórios de servidor (500/502/503/504).
+async function withRetry<T>(fn: () => Promise<T>, retries = 1): Promise<T> {
   let lastErr: unknown;
   for (let i = 0; i <= retries; i++) {
     try {
@@ -102,9 +155,10 @@ async function withRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
-      const transient = /429|500|502|503|504|temporarily|overloaded/i.test(msg);
-      if (!transient || i === retries) throw err;
-      await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+      const isRateLimit = /429|RESOURCE_EXHAUSTED|TooManyRequests/i.test(msg);
+      const transientServer = /500|502|503|504|temporarily|overloaded|UNAVAILABLE/i.test(msg);
+      if (isRateLimit || !transientServer || i === retries) throw err;
+      await new Promise((r) => setTimeout(r, 3000 * (i + 1)));
     }
   }
   throw lastErr;
@@ -184,7 +238,7 @@ async function startServer() {
   // Passada 1: Ler páginas e construir/atualizar a Ficha da Obra (personagens, glossário, resumo, dúvidas)
   app.post("/api/story-bible", async (req, res) => {
     try {
-      const { currentBible, images, thinkingLevel } = req.body as {
+      const { currentBible, images } = req.body as {
         currentBible?: {
           personagens: string[];
           glossario: Record<string, string>;
@@ -192,7 +246,6 @@ async function startServer() {
           duvidas: string[];
         };
         images: string[];
-        thinkingLevel?: "minimal" | "low";
       };
 
       if (!process.env.GEMINI_API_KEY) {
@@ -223,7 +276,7 @@ async function startServer() {
         getAi().interactions.create({
           model: "gemini-helium",
           input: contentBlocks,
-          generation_config: { thinking_level: normalizeThinkingLevel(thinkingLevel) },
+          generation_config: { thinking_level: "minimal" },
           response_format: {
             type: "text",
             mime_type: "application/json",
@@ -280,8 +333,7 @@ async function startServer() {
         },
       });
     } catch (err) {
-      const info = getApiErrorMessage(err);
-      res.status(info.status).json({ error: info.message });
+      sendApiError(res, err);
     }
   });
 
@@ -359,8 +411,7 @@ async function startServer() {
       const parsed = parseJsonSafe<{ falas: string[] }>(interaction.output_text, { falas: [] });
       res.json({ falas: parsed.falas ?? [] });
     } catch (err) {
-      const info = getApiErrorMessage(err);
-      res.status(info.status).json({ error: info.message });
+      sendApiError(res, err);
     }
   });
 
@@ -425,8 +476,7 @@ async function startServer() {
       const parsed = parseJsonSafe<{ fala: string }>(interaction.output_text, { fala: text });
       res.json({ fala: parsed.fala || text });
     } catch (err) {
-      const info = getApiErrorMessage(err);
-      res.status(info.status).json({ error: info.message });
+      sendApiError(res, err);
     }
   });
 
@@ -483,8 +533,7 @@ async function startServer() {
       }
       res.json({ falas: parsed.falas });
     } catch (err) {
-      const info = getApiErrorMessage(err);
-      res.status(info.status).json({ error: info.message });
+      sendApiError(res, err);
     }
   });
 
@@ -584,8 +633,7 @@ async function startServer() {
 
       res.json({ boxes: safeBoxes });
     } catch (err) {
-      const info = getApiErrorMessage(err);
-      res.status(info.status).json({ error: info.message });
+      sendApiError(res, err);
     }
   });
 
@@ -641,8 +689,7 @@ async function startServer() {
         mimeType: audio.mime_type || "audio/wav",
       });
     } catch (err) {
-      const info = getApiErrorMessage(err);
-      res.status(info.status).json({ error: info.message });
+      sendApiError(res, err);
     }
   });
 
