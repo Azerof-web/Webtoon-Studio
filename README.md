@@ -31,7 +31,8 @@ It runs as a **full-stack web application** (React + Express) and can be package
 A step-by-step screen walkthrough recorded directly from the real **Webtoon Studio** interface — covering chapter import, per-scene manual cropping, safe bubble cleaning (`Before / After`), Script & Director, Voice Preview, Narration, drag-and-drop Timeline, and video rendering:
 
 
-https://github.com/user-attachments/assets/7987b502-70ae-4e08-9ada-6e1ca0290e9d
+
+https://github.com/user-attachments/assets/e81f3150-4ca4-4899-9dbc-f5ba3c6e18be
 
 
 
