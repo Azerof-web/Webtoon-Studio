@@ -96,21 +96,37 @@ function isDailyQuotaError(raw: string): boolean {
   return /PerDay|per\s*day|daily|limit["']?\s*[:=]\s*0\b|GenerateRequestsPerDay/i.test(raw);
 }
 
+function sanitizeErrorDetail(raw: string): string {
+  return raw
+    .replace(/AIza[0-9A-Za-z\-_]{10,}/g, "[chave-oculta]")
+    .replace(/sk-[0-9A-Za-z\-_]{10,}/g, "[chave-oculta]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+}
+
 function getApiErrorMessage(err: unknown): ApiErrorInfo {
   const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes("API_KEY_INVALID") || (raw.includes("400") && raw.toLowerCase().includes("api key"))) {
+  const detail = sanitizeErrorDetail(raw);
+  if (/API_KEY_INVALID/i.test(raw) || (/\b400\b/.test(raw) && raw.toLowerCase().includes("api key"))) {
     return {
       status: 401,
-      message: "Chave da API inválida. Verifique GEMINI_API_KEY em chaves_api.txt (desktop) ou em Settings > Secrets (web).",
+      message: `Chave da API inválida. Verifique GEMINI_API_KEY em chaves_api.txt (desktop) ou em Settings > Secrets (web). Detalhe: ${detail}`,
     };
   }
-  if (raw.includes("PERMISSION_DENIED") || raw.includes("403")) {
+  if (/PERMISSION_DENIED/i.test(raw) || /\b403\b/.test(raw)) {
     return {
       status: 403,
-      message: "Sem permissão para acessar este modelo. Verifique GEMINI_API_KEY em Settings > Secrets.",
+      message: `Permissão negada pela API Gemini (403). Detalhe: ${detail}`,
     };
   }
-  if (raw.includes("RESOURCE_EXHAUSTED") || raw.includes("429") || /TooManyRequests/i.test(raw)) {
+  if (/NOT_FOUND/i.test(raw) || /\b404\b/.test(raw)) {
+    return {
+      status: 404,
+      message: `Modelo ou endpoint não encontrado (404). Detalhe: ${detail}`,
+    };
+  }
+  if (/RESOURCE_EXHAUSTED/i.test(raw) || /\b429\b/.test(raw) || /TooManyRequests/i.test(raw)) {
     if (isDailyQuotaError(raw)) {
       return {
         status: 429,
@@ -127,13 +143,13 @@ function getApiErrorMessage(err: unknown): ApiErrorInfo {
       message: `Limite por minuto da API Gemini atingido (429). Aguarde cerca de ${retryAfterSec}s e tente novamente.`,
     };
   }
-  if (raw.includes("503") || /UNAVAILABLE|overloaded/i.test(raw)) {
+  if (/\b503\b/.test(raw) || /UNAVAILABLE|overloaded/i.test(raw)) {
     return {
       status: 503,
       message: "Servidores do Gemini temporariamente sobrecarregados (503). Aguarde alguns segundos e tente novamente.",
     };
   }
-  return { status: 500, message: raw || "Erro interno ao processar requisição." };
+  return { status: 500, message: detail || "Erro interno ao processar requisição." };
 }
 
 function sendApiError(res: express.Response, err: unknown) {

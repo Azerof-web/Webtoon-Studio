@@ -26,9 +26,9 @@ ELEVENLABS_API_KEY=
 OPENAI_API_KEY=
 `;
 
-function loadEnvFile(envPath, { overwriteKeys = false } = {}) {
+function loadEnvFile(envPath, { overwriteKeys = false, overwriteNonEmpty = false } = {}) {
   if (!fs.existsSync(envPath)) return;
-  const content = fs.readFileSync(envPath, "utf8");
+  const content = fs.readFileSync(envPath, "utf8").replace(/^\uFEFF/, "");
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith("#")) continue;
@@ -40,12 +40,14 @@ function loadEnvFile(envPath, { overwriteKeys = false } = {}) {
       (val.startsWith('"') && val.endsWith('"')) ||
       (val.startsWith("'") && val.endsWith("'"))
     ) {
-      val = val.slice(1, -1);
+      val = val.slice(1, -1).trim();
     }
     if (!key) continue;
     if (overwriteKeys && ALLOWED_KEY_NAMES.has(key)) {
       if (val) process.env[key] = val;
       else delete process.env[key];
+    } else if (overwriteNonEmpty && ALLOWED_KEY_NAMES.has(key) && val) {
+      process.env[key] = val;
     } else if (!process.env[key] && val) {
       process.env[key] = val;
     }
@@ -54,11 +56,16 @@ function loadEnvFile(envPath, { overwriteKeys = false } = {}) {
 
 function getKeyPaths() {
   const rootDir = app.isPackaged ? process.resourcesPath : path.join(__dirname, "..");
-  const exeDir = app.isPackaged ? path.dirname(app.getPath("exe")) : path.join(__dirname, "..");
+  const exeDir = app.isPackaged
+    ? process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath("exe"))
+    : path.join(__dirname, "..");
+  const userDataDir = app.getPath("userData");
   return {
     rootDir,
     exeDir,
+    userDataDir,
     userKeysTxt: path.join(exeDir, "chaves_api.txt"),
+    userDataKeysTxt: path.join(userDataDir, "chaves_api.txt"),
     userEnv: path.join(exeDir, ".env"),
     rootKeysTxt: path.join(rootDir, "chaves_api.txt"),
     rootEnv: path.join(rootDir, ".env"),
@@ -66,31 +73,44 @@ function getKeyPaths() {
   };
 }
 
-function ensureKeysFileExists() {
-  const { userKeysTxt, exampleTxt } = getKeyPaths();
-  if (!fs.existsSync(userKeysTxt)) {
-    if (fs.existsSync(exampleTxt)) {
-      fs.copyFileSync(exampleTxt, userKeysTxt);
-    } else {
-      fs.writeFileSync(userKeysTxt, DEFAULT_KEYS_TEMPLATE, "utf8");
-    }
+function writeTemplateSafe(targetPath, exampleTxt) {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  if (fs.existsSync(exampleTxt)) {
+    fs.copyFileSync(exampleTxt, targetPath);
+  } else {
+    fs.writeFileSync(targetPath, DEFAULT_KEYS_TEMPLATE, "utf8");
   }
-  return userKeysTxt;
+}
+
+function ensureKeysFileExists() {
+  const { userKeysTxt, userDataKeysTxt, exampleTxt } = getKeyPaths();
+  if (fs.existsSync(userKeysTxt)) return userKeysTxt;
+  if (fs.existsSync(userDataKeysTxt)) return userDataKeysTxt;
+  try {
+    writeTemplateSafe(userKeysTxt, exampleTxt);
+    return userKeysTxt;
+  } catch {
+    // Se instalado em pasta somente leitura (ex: Program Files), salva em %APPDATA%
+    writeTemplateSafe(userDataKeysTxt, exampleTxt);
+    return userDataKeysTxt;
+  }
 }
 
 function loadAllKeyFiles({ overwriteKeys = false } = {}) {
-  const { userKeysTxt, userEnv, rootKeysTxt, rootEnv } = getKeyPaths();
-  // Carrega fallback (.env / root) primeiro e depois deixa chaves_api.txt ao lado do .exe vencer
+  const { userKeysTxt, userDataKeysTxt, userEnv, rootKeysTxt, rootEnv } = getKeyPaths();
+  // Carrega fallback (.env / root) primeiro e depois deixa chaves_api.txt (ao lado do .exe ou userData) vencer
   if (overwriteKeys) {
     loadEnvFile(rootEnv, { overwriteKeys: true });
     loadEnvFile(rootKeysTxt, { overwriteKeys: true });
     loadEnvFile(userEnv, { overwriteKeys: true });
+    loadEnvFile(userDataKeysTxt, { overwriteKeys: true });
     loadEnvFile(userKeysTxt, { overwriteKeys: true });
   } else {
-    loadEnvFile(userKeysTxt);
-    loadEnvFile(userEnv);
-    loadEnvFile(rootKeysTxt);
     loadEnvFile(rootEnv);
+    loadEnvFile(rootKeysTxt);
+    loadEnvFile(userEnv);
+    loadEnvFile(userDataKeysTxt, { overwriteNonEmpty: true });
+    loadEnvFile(userKeysTxt, { overwriteNonEmpty: true });
   }
 }
 
