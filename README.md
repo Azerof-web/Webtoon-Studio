@@ -22,7 +22,21 @@ Write your own scripts and record/import your own narration whenever you want; o
 
 It runs as a **full-stack web application** (React + Express) and can be packaged as a **standalone Windows desktop executable (`.exe`)** with Electron using a single script.
 
-> **Demo commercial included:** `public/promo/webtoon-studio-comercial-16x9.mp4` (also playable and downloadable inside the in-app **Settings** modal).
+> **Demo walkthrough video included:** `public/promo/webtoon-studio-comercial-16x9.mp4` (44.5s · 16:9 · 1280×720 · no narration — also playable and downloadable inside the in-app **Settings** modal).
+
+---
+
+## Demo Walkthrough
+
+A step-by-step screen walkthrough recorded directly from the real **Webtoon Studio** interface — covering chapter import, per-scene manual cropping, safe bubble cleaning (`Before / After`), Script & Director, Voice Preview, Narration, drag-and-drop Timeline, and video rendering:
+
+<p align="center">
+  <video src="public/promo/webtoon-studio-comercial-16x9.mp4" controls playsinline muted width="100%">
+    <a href="public/promo/webtoon-studio-comercial-16x9.mp4">Watch or download the walkthrough video (MP4, 16:9)</a>
+  </video>
+</p>
+
+> Direct file: **[`public/promo/webtoon-studio-comercial-16x9.mp4`](public/promo/webtoon-studio-comercial-16x9.mp4)** *(on GitHub, click **View raw** or download if your browser does not play repo MP4 files inline).*
 
 ---
 

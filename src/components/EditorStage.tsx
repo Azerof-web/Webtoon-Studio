@@ -240,29 +240,6 @@ export function EditorStage({
     }
   }, [project.scenes.length, project.timeline.clips.length, alignWithoutOverlap]);
 
-  // Pré-carrega imagens das cenas para renderização em tempo real
-  useEffect(() => {
-    let active = true;
-    async function preload() {
-      const map: Record<string, HTMLImageElement> = {};
-      for (const sc of project.scenes) {
-        try {
-          map[sc.id] = await loadImageElement(sc.cleanedUrl || sc.originalUrl);
-        } catch {
-          // ignore
-        }
-      }
-      if (active) {
-        imageMapRef.current = map;
-        drawPreview(currentTime);
-      }
-    }
-    void preload();
-    return () => {
-      active = false;
-    };
-  }, [project.scenes]);
-
   const drawPreview = useCallback(
     (t: number) => {
       const canvas = canvasRef.current;
@@ -287,6 +264,34 @@ export function EditorStage({
     },
     [clips, project.format, project.camera, project.transition]
   );
+
+  const drawPreviewRef = useRef(drawPreview);
+  drawPreviewRef.current = drawPreview;
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
+
+  // Pré-carrega imagens das cenas para renderização em tempo real
+  useEffect(() => {
+    let active = true;
+    async function preload() {
+      const map: Record<string, HTMLImageElement> = {};
+      for (const sc of project.scenes) {
+        try {
+          map[sc.id] = await loadImageElement(sc.cleanedUrl || sc.originalUrl);
+        } catch {
+          // ignore
+        }
+      }
+      if (active) {
+        imageMapRef.current = map;
+        drawPreviewRef.current(currentTimeRef.current);
+      }
+    }
+    void preload();
+    return () => {
+      active = false;
+    };
+  }, [project.scenes]);
 
   useEffect(() => {
     drawPreview(currentTime);

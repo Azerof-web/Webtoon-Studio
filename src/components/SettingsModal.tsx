@@ -545,7 +545,7 @@ export function SettingsModal({
             <div className="pt-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs font-bold text-[#202327]">
                 <Film className="w-4 h-4 text-[#ee6d00]" />
-                Vídeo comercial pronto (16:9 · 43s)
+                Vídeo comercial pronto (16:9 · 45s)
               </div>
               <a
                 href="/promo/webtoon-studio-comercial-16x9.mp4"
