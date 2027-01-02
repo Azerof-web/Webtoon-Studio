@@ -155,6 +155,7 @@ async function createWindow() {
   process.env.NODE_ENV = "production";
   process.env.PORT = String(port);
   process.env.WEBTOON_DIST_DIR = distDir;
+  process.env.WEBTOON_DESKTOP_MODE = "1";
 
   // Carrega o servidor Express embutido diretamente no processo principal (sem spawn fragil)
   await import(pathToFileURL(serverScript).href);

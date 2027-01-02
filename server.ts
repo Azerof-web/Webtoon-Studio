@@ -219,6 +219,26 @@ function stripEmotionTagsForSpeech(
   return { cleanText, styleHint };
 }
 
+// No site web público, bloqueia o uso de chaves injetadas no servidor para impedir consumo indevido.
+// No aplicativo desktop local (.exe via Electron), chaves_api.txt é liberado automaticamente.
+function isApiKeysEnabled(): boolean {
+  return process.env.WEBTOON_DESKTOP_MODE === "1" || process.env.ALLOW_WEB_API_KEYS === "true";
+}
+
+function getEffectiveGeminiKey(): string {
+  if (!isApiKeysEnabled()) return "";
+  const key = process.env.GEMINI_API_KEY || "";
+  return key && key !== "MY_GEMINI_API_KEY" ? key : "";
+}
+
+function getEffectiveElevenKey(): string {
+  return isApiKeysEnabled() ? process.env.ELEVENLABS_API_KEY || "" : "";
+}
+
+function getEffectiveOpenAiKey(): string {
+  return isApiKeysEnabled() ? process.env.OPENAI_API_KEY || "" : "";
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: "60mb" }));
@@ -226,13 +246,28 @@ async function startServer() {
   // Capacidades ativas no servidor (sem expor chaves)
   app.get("/api/capabilities", (_req, res) => {
     res.json({
-      geminiReady: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"),
-      elevenLabsReady: Boolean(process.env.ELEVENLABS_API_KEY),
-      openAiReady: Boolean(process.env.OPENAI_API_KEY),
+      geminiReady: Boolean(getEffectiveGeminiKey()),
+      elevenLabsReady: Boolean(getEffectiveElevenKey()),
+      openAiReady: Boolean(getEffectiveOpenAiKey()),
       ttsEngine: "gemini-3.8-flash-lite-tts",
       visionEngine: "gemini-helium",
       inpaintMode: "vision-assisted-local-diffusion",
     });
+  });
+
+  // Bloqueia todas as rotas de IA/TTS no modo web público sem liberação explícita
+  app.use("/api", (req, res, next) => {
+    if (req.path === "/capabilities") return next();
+    if (!isApiKeysEnabled()) {
+      if (req.path === "/elevenlabs/voices" && req.method === "GET") {
+        return res.json({ voices: [], configured: false });
+      }
+      return res.status(403).json({
+        error:
+          "Os recursos de IA online estão desativados neste site público para proteger as chaves do autor. Baixe o Webtoon Studio (.exe) para usar suas próprias chaves em chaves_api.txt.",
+      });
+    }
+    return next();
   });
 
   // Passada 1: Ler páginas e construir/atualizar a Ficha da Obra (personagens, glossário, resumo, dúvidas)
