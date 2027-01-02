@@ -238,7 +238,53 @@ export function runDiffusionInpaint(
   return imageData;
 }
 
-/** Limpa os textos dentro de uma caixa retangular preservando o fundo/borda do balão. */
+function measureRingStats(
+  data: Uint8ClampedArray,
+  w: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  br: number,
+  bg: number,
+  bb: number,
+  tolerance: number
+): { matchRatio: number; variance: number } {
+  let total = 0;
+  let matched = 0;
+  let sumSq = 0;
+
+  const inspect = (x: number, y: number) => {
+    const idx = (y * w + x) * 4;
+    const d = colorDist(data[idx], data[idx + 1], data[idx + 2], br, bg, bb);
+    total++;
+    if (d <= tolerance) {
+      matched++;
+      sumSq += d * d;
+    }
+  };
+
+  for (let x = x0; x <= x1; x++) {
+    inspect(x, y0);
+    if (y1 !== y0) inspect(x, y1);
+  }
+  for (let y = y0 + 1; y < y1; y++) {
+    inspect(x0, y);
+    if (x1 !== x0) inspect(x1, y);
+  }
+
+  return {
+    matchRatio: total > 0 ? matched / total : 0,
+    variance: matched > 0 ? Math.sqrt(sumSq / matched) : 999,
+  };
+}
+
+/**
+ * Limpa os textos dentro de uma caixa retangular preservando o fundo/borda do balão.
+ * Quando `strict: true` (limpeza automática / em lote), exige fundo uniforme na borda
+ * e remove apenas traços totalmente cercados pelo fundo do balão (como a Varinha manual),
+ * impedindo que rostos, cabelos e cenários sejam borrados.
+ */
 export function cleanRegionBox(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -249,8 +295,9 @@ export function cleanRegionBox(
     kind?: BubbleBox["kind"];
     threshold?: number; // sensibilidade de diferença de cor (15..75)
     dilate?: number;
+    strict?: boolean;
   }
-): void {
+): boolean {
   const cw = ctx.canvas.width;
   const ch = ctx.canvas.height;
   const x0 = Math.max(0, Math.floor(x));
@@ -259,10 +306,19 @@ export function cleanRegionBox(
   const y1 = Math.min(ch - 1, Math.ceil(y + bh));
   const rw = x1 - x0 + 1;
   const rh = y1 - y0 + 1;
-  if (rw < 4 || rh < 4) return;
+  if (rw < 4 || rh < 4) return false;
+
+  const strict = options?.strict ?? false;
+  const kind = options?.kind;
+
+  if (strict) {
+    // Rejeita caixas grandes demais (provavelmente pegaram rosto ou painel inteiro)
+    if (rw * rh > cw * ch * 0.28) return false;
+    if (rw > cw * 0.9 && rh > ch * 0.48) return false;
+  }
 
   // Margem de contexto para difusão suave
-  const pad = 6;
+  const pad = strict ? 8 : 6;
   const sx0 = Math.max(0, x0 - pad);
   const sy0 = Math.max(0, y0 - pad);
   const sx1 = Math.min(cw - 1, x1 + pad);
@@ -272,25 +328,6 @@ export function cleanRegionBox(
 
   const imgData = ctx.getImageData(sx0, sy0, sw, sh);
   const { data } = imgData;
-  const kind = options?.kind;
-
-  if (kind === "floating_text") {
-    // Em texto flutuante sobre arte complexa, usa limiar baseado na cor dominante local + difusão forte
-    const [br, bg, bb] = sampleDominantBg(data, sw, 0, 0, sw - 1, sh - 1);
-    const thr = options?.threshold ?? 34;
-    const rawMask = new Uint8Array(sw * sh);
-    for (let ly = pad; ly < sh - pad; ly++) {
-      for (let lx = pad; lx < sw - pad; lx++) {
-        const idx = (ly * sw + lx) * 4;
-        const dist = colorDist(data[idx], data[idx + 1], data[idx + 2], br, bg, bb);
-        if (dist > thr) rawMask[ly * sw + lx] = 1;
-      }
-    }
-    const mask = dilateMask(rawMask, sw, sh, options?.dilate ?? 3);
-    runDiffusionInpaint(imgData, mask, 24);
-    ctx.putImageData(imgData, sx0, sy0);
-    return;
-  }
 
   const forceMode =
     kind === "dark_bubble"
@@ -299,8 +336,163 @@ export function cleanRegionBox(
       ? "light"
       : undefined;
 
-  const [br, bg, bb] = sampleDominantBg(data, sw, 0, 0, sw - 1, sh - 1, forceMode);
+  const [br, bg, bb] = sampleDominantBg(
+    data,
+    sw,
+    0,
+    0,
+    sw - 1,
+    sh - 1,
+    strict ? undefined : forceMode
+  );
   const thr = options?.threshold ?? 28;
+  const bgLum = br * 0.3 + bg * 0.59 + bb * 0.11;
+
+  if (strict) {
+    // Garante coerência entre tipo do balão e cor real amostrada na borda
+    if ((kind === "light_bubble" || kind === "caption_box") && bgLum < 168) return false;
+    if (kind === "dark_bubble" && bgLum > 98) return false;
+
+    const ringTol = Math.max(22, thr * 0.95);
+    const ring = measureRingStats(data, sw, 0, 0, sw - 1, sh - 1, br, bg, bb, ringTol);
+
+    // Texto flutuante sobre arte complexa é a principal causa de borrões; exige fundo quase sólido
+    if (kind === "floating_text" && ring.matchRatio < 0.78) return false;
+    if (ring.matchRatio < 0.62) return false;
+
+    // Estratégia Varinha segura:
+    // 1) Flood-fill do fundo uniforme do balão a partir da borda do recorte
+    const isBg = new Uint8Array(sw * sh);
+    const q = new Int32Array(sw * sh);
+    let qh = 0;
+    let qt = 0;
+    const bgTol = Math.max(18, Math.min(44, thr));
+
+    const tryPushBg = (lx: number, ly: number) => {
+      const i = ly * sw + lx;
+      if (isBg[i]) return;
+      const p = i * 4;
+      if (colorDist(data[p], data[p + 1], data[p + 2], br, bg, bb) <= bgTol) {
+        isBg[i] = 1;
+        q[qt++] = i;
+      }
+    };
+
+    for (let lx = 0; lx < sw; lx++) {
+      tryPushBg(lx, 0);
+      tryPushBg(lx, sh - 1);
+    }
+    for (let ly = 1; ly < sh - 1; ly++) {
+      tryPushBg(0, ly);
+      tryPushBg(sw - 1, ly);
+    }
+
+    while (qh < qt) {
+      const i = q[qh++];
+      const lx = i % sw;
+      const ly = (i - lx) / sw;
+      if (lx > 0) tryPushBg(lx - 1, ly);
+      if (lx < sw - 1) tryPushBg(lx + 1, ly);
+      if (ly > 0) tryPushBg(lx, ly - 1);
+      if (ly < sh - 1) tryPushBg(lx, ly + 1);
+    }
+
+    // 2) Flood-fill dos pixels NÃO-fundo conectados às bordas externas (borda do balão, rosto, cabelo, arte)
+    const connectedEdgeArt = new Uint8Array(sw * sh);
+    let ah = 0;
+    let at = 0;
+    const tryPushArt = (lx: number, ly: number) => {
+      const i = ly * sw + lx;
+      if (isBg[i] || connectedEdgeArt[i]) return;
+      connectedEdgeArt[i] = 1;
+      q[at++] = i;
+    };
+
+    for (let lx = 0; lx < sw; lx++) {
+      tryPushArt(lx, 0);
+      tryPushArt(lx, sh - 1);
+    }
+    for (let ly = 1; ly < sh - 1; ly++) {
+      tryPushArt(0, ly);
+      tryPushArt(sw - 1, ly);
+    }
+
+    while (ah < at) {
+      const i = q[ah++];
+      const lx = i % sw;
+      const ly = (i - lx) / sw;
+      if (lx > 0) tryPushArt(lx - 1, ly);
+      if (lx < sw - 1) tryPushArt(lx + 1, ly);
+      if (ly > 0) tryPushArt(lx, ly - 1);
+      if (ly < sh - 1) tryPushArt(lx, ly + 1);
+    }
+
+    // 3) Somente traços TOTALMENTE cercados pelo fundo uniforme do balão são apagados!
+    const textMask = new Uint8Array(sw * sh);
+    let marked = 0;
+    const ix0 = x0 - sx0;
+    const ix1 = x1 - sx0;
+    const iy0 = y0 - sy0;
+    const iy1 = y1 - sy0;
+
+    for (let ly = iy0; ly <= iy1; ly++) {
+      for (let lx = ix0; lx <= ix1; lx++) {
+        const i = ly * sw + lx;
+        if (!isBg[i] && !connectedEdgeArt[i]) {
+          textMask[i] = 1;
+          marked++;
+        }
+      }
+    }
+
+    const totalPixels = Math.max(1, rw * rh);
+    const fillRatio = marked / totalPixels;
+    // Muito pouco = nada a limpar; demais = provavelmente região de arte/rosto
+    if (marked === 0 || fillRatio < 0.008 || fillRatio > 0.52) return false;
+
+    const dilated = dilateMask(textMask, sw, sh, Math.min(options?.dilate ?? 2, 2));
+    // Protege estritamente arte conectada às bordas e pixels fora da caixa alvo
+    for (let ly = 0; ly < sh; ly++) {
+      for (let lx = 0; lx < sw; lx++) {
+        const i = ly * sw + lx;
+        if (connectedEdgeArt[i] || lx < ix0 || lx > ix1 || ly < iy0 || ly > iy1) {
+          dilated[i] = 0;
+        }
+      }
+    }
+
+    if (ring.variance < 9) {
+      // Balão sólido/liso: preenchimento super limpo sem borrar
+      for (let i = 0; i < sw * sh; i++) {
+        if (!dilated[i]) continue;
+        const p = i * 4;
+        data[p] = br;
+        data[p + 1] = bg;
+        data[p + 2] = bb;
+      }
+    } else {
+      runDiffusionInpaint(imgData, dilated, 14);
+    }
+
+    ctx.putImageData(imgData, sx0, sy0);
+    return true;
+  }
+
+  // Modo manual (Retângulo): o usuário escolheu exatamente onde limpar
+  if (kind === "floating_text") {
+    const rawMask = new Uint8Array(sw * sh);
+    for (let ly = pad; ly < sh - pad; ly++) {
+      for (let lx = pad; lx < sw - pad; lx++) {
+        const idx = (ly * sw + lx) * 4;
+        const dist = colorDist(data[idx], data[idx + 1], data[idx + 2], br, bg, bb);
+        if (dist > (options?.threshold ?? 34)) rawMask[ly * sw + lx] = 1;
+      }
+    }
+    const mask = dilateMask(rawMask, sw, sh, options?.dilate ?? 3);
+    runDiffusionInpaint(imgData, mask, 24);
+    ctx.putImageData(imgData, sx0, sy0);
+    return true;
+  }
 
   const rawMask = new Uint8Array(sw * sh);
   let marked = 0;
@@ -315,11 +507,9 @@ export function cleanRegionBox(
     }
   }
 
-  if (marked === 0) return;
+  if (marked === 0) return false;
 
   const dilated = dilateMask(rawMask, sw, sh, options?.dilate ?? 3);
-
-  // Para balões claros/escuros homogêneos, preenchimento suave pela cor real do balão + difusão residual
   const totalPixels = Math.max(1, rw * rh);
   const fillRatio = marked / totalPixels;
 
@@ -328,7 +518,6 @@ export function cleanRegionBox(
       for (let lx = 0; lx < sw; lx++) {
         const i = ly * sw + lx;
         if (!dilated[i]) continue;
-        // Garante não invadir borda fora da caixa alvo se estiver colada numa moldura preta
         if (
           lx < x0 - sx0 - 1 ||
           lx > x1 - sx0 + 1 ||
@@ -341,7 +530,6 @@ export function cleanRegionBox(
     }
     runDiffusionInpaint(imgData, dilated, 14);
   } else {
-    // Caso quase toda a caixa seja texto denso, preenche com a cor amostrada real
     for (let i = 0; i < sw * sh; i++) {
       if (!dilated[i]) continue;
       const p = i * 4;
@@ -352,6 +540,7 @@ export function cleanRegionBox(
   }
 
   ctx.putImageData(imgData, sx0, sy0);
+  return true;
 }
 
 /**
@@ -497,31 +686,53 @@ export function magicWandCleanBubble(
 export function applyBubbleBoxes(
   ctx: CanvasRenderingContext2D,
   boxes: BubbleBox[],
-  threshold = 28
-): void {
+  threshold = 28,
+  options?: { strict?: boolean; skipFloating?: boolean }
+): { applied: number; skipped: number } {
   const cw = ctx.canvas.width;
   const ch = ctx.canvas.height;
+  const strict = options?.strict ?? true;
+  let applied = 0;
+  let skipped = 0;
+
   for (const box of boxes) {
-    const x = (box.xmin / 1000) * cw;
-    const y = (box.ymin / 1000) * ch;
-    const bw = ((box.xmax - box.xmin) / 1000) * cw;
-    const bh = ((box.ymax - box.ymin) / 1000) * ch;
-    if (bw < 6 || bh < 6) continue;
-    cleanRegionBox(ctx, x, y, bw, bh, {
+    if (options?.skipFloating && box.kind === "floating_text") {
+      skipped++;
+      continue;
+    }
+    const xmin = Math.max(0, Math.min(1000, box.xmin));
+    const ymin = Math.max(0, Math.min(1000, box.ymin));
+    const xmax = Math.max(0, Math.min(1000, box.xmax));
+    const ymax = Math.max(0, Math.min(1000, box.ymax));
+    const x = (xmin / 1000) * cw;
+    const y = (ymin / 1000) * ch;
+    const bw = ((xmax - xmin) / 1000) * cw;
+    const bh = ((ymax - ymin) / 1000) * ch;
+    if (bw < 6 || bh < 6) {
+      skipped++;
+      continue;
+    }
+    const didClean = cleanRegionBox(ctx, x, y, bw, bh, {
       kind: box.kind,
       threshold,
-      dilate: Math.max(2, Math.round(Math.min(cw, ch) * 0.004)),
+      dilate: strict ? 2 : Math.max(2, Math.round(Math.min(cw, ch) * 0.004)),
+      strict,
     });
+    if (didClean) applied++;
+    else skipped++;
   }
+
+  return { applied, skipped };
 }
 
 /**
  * Detector local aprimorado (fallback offline sem API):
- * Encontra regiões claras OU muito escuras compactas com múltiplos traços pequenos dentro.
+ * Exige regiões brancas de baixa saturação (evita pele/céu/roupas) contendo
+ * múltiplos pequenos traços escuros totalmente cercados (letras).
  */
 export function detectBubblesLocally(
   ctx: CanvasRenderingContext2D,
-  threshold = 225
+  threshold = 236
 ): BubbleBox[] {
   const cw = ctx.canvas.width;
   const ch = ctx.canvas.height;
@@ -539,8 +750,14 @@ export function detectBubblesLocally(
   const bright = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) {
     const p = i * 4;
-    const lum = data[p] * 0.3 + data[p + 1] * 0.59 + data[p + 2] * 0.11;
-    bright[i] = lum > threshold ? 1 : 0;
+    const r = data[p];
+    const g = data[p + 1];
+    const b = data[p + 2];
+    const lum = r * 0.3 + g * 0.59 + b * 0.11;
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    // Exige brilho alto + baixa saturação para ignorar pele, céu, paredes amareladas e roupas
+    bright[i] = lum >= threshold && maxC - minC <= 28 ? 1 : 0;
   }
 
   const visited = new Uint8Array(w * h);
@@ -562,6 +779,10 @@ export function detectBubblesLocally(
       let minY = y;
       let maxY = y;
       let area = 0;
+      let touchesLeft = false;
+      let touchesRight = false;
+      let touchesTop = false;
+      let touchesBottom = false;
 
       while (head < tail) {
         const i = queue[head++];
@@ -572,6 +793,10 @@ export function detectBubblesLocally(
         if (cx > maxX) maxX = cx;
         if (cy < minY) minY = cy;
         if (cy > maxY) maxY = cy;
+        if (cx === 0) touchesLeft = true;
+        if (cx === w - 1) touchesRight = true;
+        if (cy === 0) touchesTop = true;
+        if (cy === h - 1) touchesBottom = true;
 
         if (cx > 0 && bright[i - 1] && !visited[i - 1]) {
           visited[i - 1] = 1;
@@ -593,26 +818,115 @@ export function detectBubblesLocally(
 
       const bw = maxX - minX + 1;
       const bh = maxY - minY + 1;
-      if (area < 0.008 * w * w || bw < 0.12 * w || bh < 0.06 * w || bh > 0.9 * h) {
+      const borderTouches =
+        (touchesLeft ? 1 : 0) +
+        (touchesRight ? 1 : 0) +
+        (touchesTop ? 1 : 0) +
+        (touchesBottom ? 1 : 0);
+
+      // Ignora fundos/margens brancas gigantes ou regiões pequenas demais
+      if (
+        borderTouches >= 3 ||
+        area < 0.01 * w * w ||
+        bw < 0.12 * w ||
+        bh < 0.06 * w ||
+        bw > 0.88 * w ||
+        bh > 0.65 * h
+      ) {
         continue;
       }
 
-      // Verifica se há pixels escuros (letras) dentro da região clara
+      const boxArea = Math.max(1, bw * bh);
+      const fillDensity = area / boxArea;
+      if (fillDensity < 0.54) continue;
+
+      // Flood-fill reverso das áreas não-brancas ligadas à borda do retângulo para ignorar a arte externa
+      const outMask = new Uint8Array(bw * bh);
+      const oq = new Int32Array(bw * bh);
+      let oh = 0;
+      let ot = 0;
+      const pushOut = (lx: number, ly: number) => {
+        const li = ly * bw + lx;
+        if (outMask[li]) return;
+        const gi = (minY + ly) * w + (minX + lx);
+        if (bright[gi]) return;
+        outMask[li] = 1;
+        oq[ot++] = li;
+      };
+      for (let lx = 0; lx < bw; lx++) {
+        pushOut(lx, 0);
+        pushOut(lx, bh - 1);
+      }
+      for (let ly = 1; ly < bh - 1; ly++) {
+        pushOut(0, ly);
+        pushOut(bw - 1, ly);
+      }
+      while (oh < ot) {
+        const li = oq[oh++];
+        const lx = li % bw;
+        const ly = (li - lx) / bw;
+        if (lx > 0) pushOut(lx - 1, ly);
+        if (lx < bw - 1) pushOut(lx + 1, ly);
+        if (ly > 0) pushOut(lx, ly - 1);
+        if (ly < bh - 1) pushOut(lx, ly + 1);
+      }
+
+      // Conta componentes escuros ENCERRADOS dentro do balão (letras costumam ser >= 3 traços pequenos)
+      const compVisited = new Uint8Array(bw * bh);
       let darkInside = 0;
-      for (let cy = minY + 3; cy < maxY - 3; cy++) {
-        for (let cx = minX + 3; cx < maxX - 3; cx++) {
-          if (!bright[cy * w + cx]) darkInside++;
+      let compCount = 0;
+      let largestComp = 0;
+
+      for (let ly = 1; ly < bh - 1; ly++) {
+        for (let lx = 1; lx < bw - 1; lx++) {
+          const li = ly * bw + lx;
+          if (compVisited[li] || outMask[li]) continue;
+          const gi = (minY + ly) * w + (minX + lx);
+          if (bright[gi]) continue;
+
+          let chHead = 0;
+          let chTail = 0;
+          compVisited[li] = 1;
+          oq[chTail++] = li;
+          let cArea = 0;
+          while (chHead < chTail) {
+            const ci = oq[chHead++];
+            cArea++;
+            const cx = ci % bw;
+            const cy = (ci - cx) / bw;
+            const neigh = [
+              cx > 0 ? ci - 1 : -1,
+              cx < bw - 1 ? ci + 1 : -1,
+              cy > 0 ? ci - bw : -1,
+              cy < bh - 1 ? ci + bw : -1,
+            ];
+            for (let k = 0; k < 4; k++) {
+              const ni = neigh[k];
+              if (ni < 0 || compVisited[ni] || outMask[ni]) continue;
+              const nx = ni % bw;
+              const ny = (ni - nx) / bw;
+              if (!bright[(minY + ny) * w + (minX + nx)]) {
+                compVisited[ni] = 1;
+                oq[chTail++] = ni;
+              }
+            }
+          }
+          if (cArea >= 2) {
+            compCount++;
+            darkInside += cArea;
+            if (cArea > largestComp) largestComp = cArea;
+          }
         }
       }
-      const boxArea = Math.max(1, bw * bh);
+
       const darkRatio = darkInside / boxArea;
-      const fillDensity = area / boxArea;
-      if (fillDensity > 0.48 && darkRatio > 0.025 && darkRatio < 0.42) {
+      const largestRatio = largestComp / boxArea;
+      if (compCount >= 3 && darkRatio > 0.02 && darkRatio < 0.36 && largestRatio < 0.18) {
         boxes.push({
-          xmin: Math.round(((minX + bw * 0.08) / w) * 1000),
-          ymin: Math.round(((minY + bh * 0.08) / h) * 1000),
-          xmax: Math.round(((maxX - bw * 0.08) / w) * 1000),
-          ymax: Math.round(((maxY - bh * 0.08) / h) * 1000),
+          xmin: Math.round(((minX + bw * 0.06) / w) * 1000),
+          ymin: Math.round(((minY + bh * 0.06) / h) * 1000),
+          xmax: Math.round(((maxX - bw * 0.06) / w) * 1000),
+          ymax: Math.round(((maxY - bh * 0.06) / h) * 1000),
           kind: "light_bubble",
         });
       }

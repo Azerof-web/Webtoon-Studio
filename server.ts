@@ -491,10 +491,12 @@ async function startServer() {
             {
               type: "text",
               text:
-                "Detecte TODOS os textos dentro de balões de fala, balões de pensamento e caixas retangulares de narração/legenda neste painel de manhwa. " +
-                "NÃO inclua letreiros que fazem parte do cenário (como placas de prédios/lojas no fundo) nem números de relógios. " +
-                "Para cada bloco de texto a apagar, devolva a caixa justa ao redor APENAS DAS LETRAS (sem cortar a borda preta do balão!) em coordenadas normalizadas de 0 a 1000 (ymin, xmin, ymax, xmax), " +
-                "o tipo ('light_bubble', 'dark_bubble', 'caption_box' ou 'floating_text') e uma transcrição curta do texto encontrado.",
+                "Detecte APENAS textos de diálogo claramente dentro de balões de fala, balões de pensamento ou caixas retangulares de narração/legenda neste painel de manhwa. " +
+                "NÃO inclua onomatopeias/SFX estilizados, NÃO inclua placas ou letreiros do cenário, NÃO inclua rostos, olhos, cabelos, roupas, efeitos de luz ou qualquer parte da arte. " +
+                "Se um texto estiver diretamente sobre um rosto ou cenário muito detalhado sem fundo sólido, NÃO o inclua. " +
+                "Para cada bloco de texto válido, devolva a caixa MUITO justa ao redor APENAS DAS LETRAS (sem pegar a borda preta do balão nem a arte em volta!) em coordenadas normalizadas de 0 a 1000 (ymin, xmin, ymax, xmax), " +
+                "o tipo ('light_bubble', 'dark_bubble', 'caption_box' ou 'floating_text') e a transcrição curta do texto encontrado. " +
+                "Se não houver balão de diálogo real, devolva boxes vazio.",
             },
           ],
           generation_config: { thinking_level: "low" },
@@ -541,7 +543,28 @@ async function startServer() {
         }>;
       }>(interaction.output_text, { boxes: [] });
 
-      res.json({ boxes: result.boxes ?? [] });
+      const clamp = (v: number) => Math.max(0, Math.min(1000, Number(v) || 0));
+      const safeBoxes = (result.boxes ?? [])
+        .map((b) => {
+          const xmin = clamp(b.xmin);
+          const ymin = clamp(b.ymin);
+          const xmax = clamp(b.xmax);
+          const ymax = clamp(b.ymax);
+          return { ...b, xmin, ymin, xmax, ymax };
+        })
+        .filter((b) => {
+          const bw = b.xmax - b.xmin;
+          const bh = b.ymax - b.ymin;
+          if (bw < 14 || bh < 12) return false;
+          // Rejeita caixas gigantes que quase sempre pegam rosto/painel inteiro em vez de texto
+          const areaRatio = (bw * bh) / 1_000_000;
+          if (areaRatio > 0.28) return false;
+          if (bw > 880 && bh > 450) return false;
+          if (b.kind === "floating_text" && (!b.text || b.text.trim().length < 2)) return false;
+          return true;
+        });
+
+      res.json({ boxes: safeBoxes });
     } catch (err) {
       const info = getApiErrorMessage(err);
       res.status(info.status).json({ error: info.message });

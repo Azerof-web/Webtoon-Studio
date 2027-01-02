@@ -348,16 +348,25 @@ export function InpaintStage({
       }
       boxes = data.boxes || [];
     } else {
-      boxes = detectBubblesLocally(wCtx, 222);
+      boxes = detectBubblesLocally(wCtx, 236);
     }
 
-    if (boxes.length > 0) {
-      applyBubbleBoxes(wCtx, boxes, threshold);
-    }
+    const stats =
+      boxes.length > 0
+        ? applyBubbleBoxes(wCtx, boxes, threshold, {
+            strict: true,
+            skipFloating: true,
+          })
+        : { applied: 0, skipped: 0 };
 
     return {
       boxes,
-      cleanedUrl: boxes.length > 0 ? workCanvas.toDataURL("image/jpeg", 0.94) : targetScene.cleanedUrl,
+      applied: stats.applied,
+      skipped: stats.skipped,
+      cleanedUrl:
+        stats.applied > 0
+          ? workCanvas.toDataURL("image/jpeg", 0.94)
+          : targetScene.cleanedUrl,
       canvas: workCanvas,
     };
   }
@@ -373,8 +382,12 @@ export function InpaintStage({
       const result = await detectAndCleanScene(scene, mode);
       setDetectedBoxes(result.boxes);
 
-      if (result.boxes.length === 0) {
-        onToast("Nenhum balão de texto detectado automaticamente. Tente a Varinha Mágica ou Retângulo.", "info");
+      if (result.applied === 0) {
+        const msg =
+          result.skipped > 0
+            ? `${result.skipped} área(s) ignorada(s) para não borrar rostos ou cenário. Use a Varinha ou Retângulo nessas áreas.`
+            : "Nenhum balão de texto seguro detectado automaticamente. Tente a Varinha ou Retângulo.";
+        onToast(msg, "info");
         return;
       }
 
@@ -395,7 +408,11 @@ export function InpaintStage({
             : s
         ),
       }));
-      onToast(`${result.boxes.length} bloco(s) de texto removido(s) com difusão suave.`, "ok");
+      const skipNote =
+        result.skipped > 0
+          ? ` (${result.skipped} área(s) ignorada(s) para proteger a arte)`
+          : "";
+      onToast(`${result.applied} balão(ões) limpo(s) com segurança.${skipNote}`, "ok");
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Erro na limpeza automática.", "err");
     } finally {
@@ -406,15 +423,33 @@ export function InpaintStage({
   async function handleBatchClean() {
     const active = project.scenes.filter((s) => s.use);
     if (active.length === 0) return;
+
+    // Preserva cenas que já foram limpas manualmente ou antes, evitando sobrescrever edições
+    const targets = active.filter((s) => !s.isCleaned);
+    const preserved = active.length - targets.length;
+    if (targets.length === 0) {
+      onToast(
+        "Todas as cenas ativas já estão limpas. Para refazer uma cena específica, restaure o original dela primeiro.",
+        "info"
+      );
+      return;
+    }
+
     try {
-      let totalBoxes = 0;
-      const updates = new Map<string, { url: string; boxes: BubbleBox[] }>();
-      for (let i = 0; i < active.length; i++) {
-        const sc = active[i];
-        onBusyChange(`Limpando cena ${i + 1}/${active.length}...`);
+      let totalApplied = 0;
+      let totalSkipped = 0;
+      const updates = new Map<string, { url: string; boxes: BubbleBox[]; applied: number }>();
+      for (let i = 0; i < targets.length; i++) {
+        const sc = targets[i];
+        onBusyChange(`Limpando cena ${i + 1}/${targets.length}...`);
         const res = await detectAndCleanScene(sc, geminiReady ? "ai" : "local");
-        totalBoxes += res.boxes.length;
-        updates.set(sc.id, { url: res.cleanedUrl, boxes: res.boxes });
+        totalApplied += res.applied;
+        totalSkipped += res.skipped;
+        updates.set(sc.id, { url: res.cleanedUrl, boxes: res.boxes, applied: res.applied });
+      }
+      if (scene && updates.has(scene.id) && updates.get(scene.id)!.applied > 0) {
+        setHistory((h) => [...h.slice(-24), scene.cleanedUrl]);
+        setRedoStack([]);
       }
       onUpdateProject((prev) => ({
         ...prev,
@@ -424,17 +459,28 @@ export function InpaintStage({
           return {
             ...s,
             cleanedUrl: upd.url,
-            isCleaned: upd.boxes.length > 0 ? true : s.isCleaned,
+            isCleaned: upd.applied > 0 ? true : s.isCleaned,
             detectedBubbles: upd.boxes,
           };
         }),
       }));
       // Recarrega canvas da cena selecionada
       if (scene && updates.has(scene.id) && canvasRef.current) {
-        const img = await loadImageElement(updates.get(scene.id)!.url);
-        canvasRef.current.getContext("2d")!.drawImage(img, 0, 0);
+        const upd = updates.get(scene.id)!;
+        setDetectedBoxes(upd.boxes);
+        if (upd.applied > 0) {
+          const img = await loadImageElement(upd.url);
+          canvasRef.current.getContext("2d")!.drawImage(img, 0, 0);
+        }
       }
-      onToast(`Lote concluído: ${totalBoxes} balões limpos em ${active.length} cena(s).`, "ok");
+      const extras: string[] = [];
+      if (totalSkipped > 0) extras.push(`${totalSkipped} área(s) protegida(s)`);
+      if (preserved > 0) extras.push(`${preserved} cena(s) já limpa(s) mantida(s)`);
+      const extraText = extras.length > 0 ? ` · ${extras.join(" · ")}` : "";
+      onToast(
+        `Lote concluído: ${totalApplied} balão(ões) limpo(s) em ${targets.length} cena(s)${extraText}.`,
+        "ok"
+      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Erro na limpeza em lote.", "err");
     } finally {
@@ -447,7 +493,7 @@ export function InpaintStage({
     const boxes =
       detectedBoxes.length > 0
         ? detectedBoxes
-        : detectBubblesLocally(canvasRef.current.getContext("2d")!, 224);
+        : detectBubblesLocally(canvasRef.current.getContext("2d")!, 236);
     const trimmed = trimEdgeBubbles(canvasRef.current, boxes);
     if (!trimmed) {
       onToast("Nenhum balão isolado nas bordas superior/inferior.", "info");
