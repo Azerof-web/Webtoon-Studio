@@ -18,7 +18,7 @@ if errorlevel 1 (
 for /f "delims=" %%v in ('node -v') do echo Node.js detectado: %%v
 echo.
 
-if not exist ".env" if exist ".env.example" copy /y ".env.example" ".env" >nul
+if not exist "chaves_api.txt" if exist "chaves_api.example.txt" copy /y "chaves_api.example.txt" "chaves_api.txt" >nul
 
 echo [1/3] Instalando dependencias do projeto...
 echo (Aguarde, pode levar alguns minutos na primeira vez)
@@ -35,13 +35,18 @@ if errorlevel 1 goto erro_build
 
 if not exist "release\*.exe" goto erro_sem_exe
 
+if exist "chaves_api.txt" (
+  copy /y "chaves_api.txt" "release\chaves_api.txt" >nul
+) else if exist "chaves_api.example.txt" (
+  copy /y "chaves_api.example.txt" "release\chaves_api.txt" >nul
+)
 if exist ".env" copy /y ".env" "release\.env" >nul
 
 echo.
 echo ==================================================
 echo   PRONTO! Executavel gerado na pasta release\
-echo   Edite o arquivo release\.env com sua GEMINI_API_KEY
-echo   antes de abrir o Webtoon Studio.exe
+echo   Abra o arquivo release\chaves_api.txt no Bloco de Notas
+echo   e cole sua GEMINI_API_KEY (ou clique em Configuracoes no app).
 echo ==================================================
 echo.
 dir /b "release\*.exe"

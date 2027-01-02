@@ -11,11 +11,12 @@ Este projeto já vem com Electron (`electron/main.cjs`), `electron-builder.json`
 3. Ele vai automaticamente:
    - Instalar as dependências do projeto e o Electron;
    - Compilar a interface web (`dist/`) e o servidor interno (`dist-server/server.mjs`);
-   - Gerar os executáveis na pasta **`release\`** e copiar o arquivo `.env` para lá.
-4. Abra **`release\.env`** no Bloco de Notas e preencha:
+   - Gerar os executáveis na pasta **`release\`** e copiar o arquivo **`chaves_api.txt`** para lá.
+4. Abra **`release\chaves_api.txt`** no Bloco de Notas (ou clique em **Configurações > Abrir chaves_api.txt** dentro do programa) e preencha:
    - `GEMINI_API_KEY` (obrigatória)
    - `ELEVENLABS_API_KEY` (opcional)
    - `OPENAI_API_KEY` (opcional)
+   Depois salve (`Ctrl+S`) e clique em **Atualizar status** — não precisa nem reiniciar o programa!
 5. Dê dois cliques no **`Webtoon Studio 1.0.0.exe`** (portátil) ou instale usando **`Webtoon Studio Setup 1.0.0.exe`**.
 
 ## Se algo der errado

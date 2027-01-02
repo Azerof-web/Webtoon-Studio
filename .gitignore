@@ -12,3 +12,4 @@ public/assets/aistudio/
 *.key
 .env*
 !.env.example
+chaves_api.txt

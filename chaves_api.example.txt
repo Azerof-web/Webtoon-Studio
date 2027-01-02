@@ -1,0 +1,12 @@
+# Webtoon Studio - Chaves de API (Uso Local e Pessoal)
+# -----------------------------------------------------
+# Cole sua chave logo apos o sinal de "=" (sem espacos extras).
+# Depois salve este arquivo (Ctrl+S), volte no Webtoon Studio e clique em "Atualizar status".
+# Nao compartilhe este arquivo com outras pessoas (ele ja esta protegido no .gitignore).
+
+# Obrigatoria para Roteiro, Visao e Vozes gratis (Gemini):
+GEMINI_API_KEY=
+
+# Opcionais (somente se quiser usar vozes pagas externas):
+ELEVENLABS_API_KEY=
+OPENAI_API_KEY=

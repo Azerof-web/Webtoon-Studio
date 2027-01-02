@@ -11,17 +11,35 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === "production";
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: { headers: { "User-Agent": "aistudio-build" } },
-});
+let cachedGeminiKey = "";
+let cachedAi: GoogleGenAI | null = null;
+let cachedAudioAi: GoogleGenAI | null = null;
+
+function getAi(): GoogleGenAI {
+  const key = process.env.GEMINI_API_KEY || "";
+  if (!cachedAi || key !== cachedGeminiKey) {
+    cachedGeminiKey = key;
+    cachedAi = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
+    cachedAudioAi = new GoogleGenAI({
+      apiKey: key,
+      apiVersion: "v1beta",
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
+  }
+  return cachedAi;
+}
 
 // Gemini TTS exige apiVersion: "v1beta"
-const audioAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: "v1beta",
-  httpOptions: { headers: { "User-Agent": "aistudio-build" } },
-});
+function getAudioAi(): GoogleGenAI {
+  const key = process.env.GEMINI_API_KEY || "";
+  if (!cachedAudioAi || key !== cachedGeminiKey) {
+    getAi();
+  }
+  return cachedAudioAi!;
+}
 
 const ELEVEN_BASE = "https://api.elevenlabs.io";
 
@@ -58,7 +76,7 @@ function getApiErrorMessage(err: unknown): { status: number; message: string } {
   if (raw.includes("API_KEY_INVALID") || raw.includes("400") && raw.toLowerCase().includes("api key")) {
     return {
       status: 401,
-      message: "Chave da API inválida. Verifique GEMINI_API_KEY em Settings > Secrets (ou no arquivo .env local).",
+      message: "Chave da API inválida. Verifique GEMINI_API_KEY em chaves_api.txt (desktop) ou em Settings > Secrets (web).",
     };
   }
   if (raw.includes("PERMISSION_DENIED") || raw.includes("403")) {
@@ -202,7 +220,7 @@ async function startServer() {
       });
 
       const interaction = await withRetry(() =>
-        ai.interactions.create({
+        getAi().interactions.create({
           model: "gemini-helium",
           input: contentBlocks,
           generation_config: { thinking_level: normalizeThinkingLevel(thinkingLevel) },
@@ -316,7 +334,7 @@ async function startServer() {
       });
 
       const interaction = await withRetry(() =>
-        ai.interactions.create({
+        getAi().interactions.create({
           model: "gemini-helium",
           input: contentBlocks,
           generation_config: { thinking_level: normalizeThinkingLevel(thinkingLevel) },
@@ -387,7 +405,7 @@ async function startServer() {
       });
 
       const interaction = await withRetry(() =>
-        ai.interactions.create({
+        getAi().interactions.create({
           model: "gemini-helium",
           input: contentBlocks,
           generation_config: { thinking_level: normalizeThinkingLevel(thinkingLevel) },
@@ -433,7 +451,7 @@ async function startServer() {
       }
 
       const interaction = await withRetry(() =>
-        ai.interactions.create({
+        getAi().interactions.create({
           model: "gemini-helium",
           input:
             `Traduza estas narrações de vídeo de manhwa para ${langName}, com linguagem falada natural e envolvente. ` +
@@ -484,7 +502,7 @@ async function startServer() {
 
       const parsedImg = stripDataUrlPrefix(image);
       const interaction = await withRetry(() =>
-        ai.interactions.create({
+        getAi().interactions.create({
           model: "gemini-helium",
           input: [
             { type: "image", mime_type: parsedImg.mimeType, data: parsedImg.data },
@@ -596,7 +614,7 @@ async function startServer() {
       const langCode = TTS_LANG_CODES[language || "pt"] || "pt-BR";
 
       const interaction = await withRetry(() =>
-        audioAi.interactions.create({
+        getAudioAi().interactions.create({
           model: "gemini-3.8-flash-lite-tts",
           input: [
             {
@@ -643,12 +661,18 @@ async function startServer() {
         return res.status(response.status).json({ error: `ElevenLabs (${response.status}): ${body.slice(0, 200)}` });
       }
       const data = (await response.json()) as {
-        voices?: Array<{ voice_id: string; name: string; labels?: Record<string, string> }>;
+        voices?: Array<{
+          voice_id: string;
+          name: string;
+          preview_url?: string;
+          labels?: Record<string, string>;
+        }>;
       };
       const voices = (data.voices ?? []).map((v) => ({
         id: `eleven:${v.voice_id}`,
         name: v.name,
         label: v.labels?.accent || v.labels?.gender || "ElevenLabs",
+        previewUrl: v.preview_url || undefined,
       }));
       res.json({ voices, configured: true });
     } catch (err) {
@@ -661,7 +685,7 @@ async function startServer() {
     const key = process.env.ELEVENLABS_API_KEY;
     if (!key) {
       return res.status(400).json({
-        error: "ElevenLabs não configurada. Defina ELEVENLABS_API_KEY no ambiente do servidor ou no .env do .exe.",
+        error: "ElevenLabs não configurada. Defina ELEVENLABS_API_KEY em chaves_api.txt (desktop) ou em Settings > Secrets (web).",
       });
     }
     try {
@@ -713,7 +737,7 @@ async function startServer() {
     const key = process.env.OPENAI_API_KEY;
     if (!key) {
       return res.status(400).json({
-        error: "OpenAI TTS não configurada. Defina OPENAI_API_KEY em Settings > Secrets ou no .env do .exe.",
+        error: "OpenAI TTS não configurada. Defina OPENAI_API_KEY em chaves_api.txt (desktop) ou em Settings > Secrets (web).",
       });
     }
     try {

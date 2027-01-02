@@ -10,6 +10,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { measureAudioDuration } from "../lib/videoExporter";
+import { VoicePreviewButton } from "./VoicePreviewButton";
 import {
   DEFAULT_API_PREFS,
   DEFAULT_DIRECTOR_NAME,
@@ -79,7 +80,7 @@ export function NarrationStage({
     if (!elevenLabsReady) return;
     fetch("/api/elevenlabs/voices")
       .then((r) => r.json())
-      .then((data: { voices?: Array<{ id: string; name: string; label?: string }> }) => {
+      .then((data: { voices?: Array<{ id: string; name: string; label?: string; previewUrl?: string }> }) => {
         if (data.voices?.length) {
           setElevenVoices(
             data.voices.map((v) => ({
@@ -87,6 +88,7 @@ export function NarrationStage({
               name: v.name,
               provider: "elevenlabs",
               tone: v.label || "ElevenLabs",
+              previewUrl: v.previewUrl,
             }))
           );
         }
@@ -311,41 +313,66 @@ export function NarrationStage({
             </select>
           </div>
 
-          <div className="min-w-[260px] flex-1 max-w-md">
+          <div className="min-w-[260px] flex-1 max-w-lg">
             <label className="block text-xs font-semibold text-[#484e57] mb-1.5">
               Voz do narrador
             </label>
-            <select
-              value={selectedVoice}
-              onChange={(e) => setSelectedVoice(e.target.value)}
-              className="studio-input w-full px-3 py-2 text-sm"
-            >
-              <optgroup label="Vozes gratuitas integradas (Gemini TTS)">
-                {GEMINI_VOICES.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} — {v.tone}
-                  </option>
-                ))}
-              </optgroup>
-              {openAiReady && (
-                <optgroup label="OpenAI TTS (configurada no servidor)">
-                  {OPENAI_VOICES.map((v) => (
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedVoice}
+                onChange={(e) => setSelectedVoice(e.target.value)}
+                className="studio-input flex-1 min-w-0 px-3 py-2 text-sm"
+              >
+                <optgroup label="Vozes gratuitas integradas (Gemini TTS)">
+                  {GEMINI_VOICES.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name} — {v.tone}
                     </option>
                   ))}
                 </optgroup>
-              )}
-              {elevenVoices.length > 0 && (
-                <optgroup label="ElevenLabs (configurada no servidor)">
-                  {elevenVoices.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} ({v.tone})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+                {openAiReady && (
+                  <optgroup label="OpenAI TTS (configurada no servidor)">
+                    {OPENAI_VOICES.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} — {v.tone}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {elevenVoices.length > 0 && (
+                  <optgroup label="ElevenLabs (configurada no servidor)">
+                    {elevenVoices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} ({v.tone})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+              <VoicePreviewButton
+                voiceId={currentVoiceObj.id}
+                voiceName={currentVoiceObj.name}
+                provider={currentVoiceObj.provider}
+                language={activeLang}
+                voiceDirection={project.voiceDirection}
+                previewUrl={"previewUrl" in currentVoiceObj ? currentVoiceObj.previewUrl : undefined}
+                elevenStability={prefs.elevenStability}
+                elevenSeed={prefs.elevenSeed}
+                disabled={
+                  (currentVoiceObj.provider === "gemini" && !geminiReady) ||
+                  (currentVoiceObj.provider === "openai" && !openAiReady) ||
+                  (currentVoiceObj.provider === "elevenlabs" && !elevenLabsReady)
+                }
+                disabledReason={
+                  currentVoiceObj.provider === "gemini"
+                    ? "Configure GEMINI_API_KEY em chaves_api.txt (desktop) ou Settings > Secrets (web) para ouvir a prévia."
+                    : currentVoiceObj.provider === "openai"
+                    ? "Configure OPENAI_API_KEY para ouvir a prévia."
+                    : "Configure ELEVENLABS_API_KEY para ouvir a prévia."
+                }
+                onToast={onToast}
+              />
+            </div>
           </div>
 
           <div className="text-xs text-[#5a606a] pb-2 font-mono-num">

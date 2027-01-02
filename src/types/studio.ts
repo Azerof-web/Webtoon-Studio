@@ -23,6 +23,7 @@ export interface VoiceOption {
   name: string;
   provider: "gemini" | "elevenlabs";
   tone: string;
+  previewUrl?: string;
 }
 
 export const GEMINI_VOICES: VoiceOption[] = [

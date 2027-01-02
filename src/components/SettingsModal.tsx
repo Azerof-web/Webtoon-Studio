@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Download,
+  FileText,
   Film,
   RefreshCw,
   Sliders,
@@ -12,6 +13,7 @@ import {
   KeyRound,
   Clapperboard,
 } from "lucide-react";
+import { VoicePreviewButton } from "./VoicePreviewButton";
 import {
   DEFAULT_API_PREFS,
   DEFAULT_DIRECTOR_NAME,
@@ -35,7 +37,19 @@ interface SettingsModalProps {
   onToast: (msg: string, type?: "ok" | "err" | "info") => void;
 }
 
-const ENV_TEMPLATE = `GEMINI_API_KEY=
+declare global {
+  interface Window {
+    webtoonDesktop?: {
+      isDesktop: boolean;
+      platform: string;
+      openApiKeysFile?: () => Promise<{ ok: boolean; path?: string; error?: string }>;
+      reloadApiKeysFile?: () => Promise<{ ok: boolean }>;
+    };
+  }
+}
+
+const KEYS_TXT_TEMPLATE = `# Webtoon Studio - Chaves de API (Uso Local e Pessoal)
+GEMINI_API_KEY=
 ELEVENLABS_API_KEY=
 OPENAI_API_KEY=`;
 
@@ -79,9 +93,14 @@ export function SettingsModal({
     }));
   }
 
+  const isDesktop = Boolean(typeof window !== "undefined" && window.webtoonDesktop?.isDesktop);
+
   async function handleRefresh() {
     setRefreshing(true);
     try {
+      if (isDesktop && window.webtoonDesktop?.reloadApiKeysFile) {
+        await window.webtoonDesktop.reloadApiKeysFile();
+      }
       await onRefreshCapabilities();
       onToast("Status dos provedores atualizado.", "ok");
     } catch {
@@ -91,11 +110,28 @@ export function SettingsModal({
     }
   }
 
+  async function handleOpenKeysFile() {
+    if (!window.webtoonDesktop?.openApiKeysFile) return;
+    try {
+      const res = await window.webtoonDesktop.openApiKeysFile();
+      if (res.ok) {
+        onToast(
+          "chaves_api.txt aberto! Cole suas chaves, salve (Ctrl+S) e clique em Atualizar status.",
+          "info"
+        );
+      } else {
+        onToast(res.error || "Não foi possível abrir o arquivo chaves_api.txt.", "err");
+      }
+    } catch {
+      onToast("Erro ao abrir o arquivo de chaves.", "err");
+    }
+  }
+
   async function handleCopyTemplate() {
     try {
-      await navigator.clipboard.writeText(ENV_TEMPLATE);
+      await navigator.clipboard.writeText(KEYS_TXT_TEMPLATE);
       setCopiedEnv(true);
-      onToast("Modelo .env copiado para a área de transferência.", "ok");
+      onToast("Modelo de chaves_api.txt copiado para a área de transferência.", "ok");
       window.setTimeout(() => setCopiedEnv(false), 2200);
     } catch {
       onToast("Não foi possível copiar automaticamente.", "info");
@@ -215,20 +251,32 @@ export function SettingsModal({
             </div>
 
             <div className="rounded-lg border border-[#cfd5dd] bg-[#eef0f4] p-4 space-y-2.5 text-xs text-[#3b4048]">
-              <p className="leading-relaxed">
-                Por segurança, as chaves privadas nunca ficam salvas no navegador: elas permanecem exclusivamente no servidor.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="leading-relaxed">
+                  Por segurança, as chaves nunca são digitadas nem salvas no navegador — ficam apenas no servidor local ou no arquivo de texto simples <b>chaves_api.txt</b>.
+                </p>
+                {isDesktop && window.webtoonDesktop?.openApiKeysFile && (
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenKeysFile()}
+                    className="studio-btn-accent px-3.5 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    Abrir chaves_api.txt (Bloco de Notas)
+                  </button>
+                )}
+              </div>
               <ul className="space-y-1 text-[11px] leading-relaxed list-disc list-inside text-[#474d56]">
                 <li>
-                  <b>No app web:</b> abra <b>Settings &gt; Secrets</b> e adicione ou altere as variáveis acima.
+                  <b>No executável Windows (.exe):</b> abra o arquivo comum <b>chaves_api.txt</b> (ao lado do <b>Webtoon Studio.exe</b>) no Bloco de Notas, cole suas chaves, salve (<b>Ctrl+S</b>) e clique em <b>Atualizar status</b> — sem precisar reiniciar nem mexer em <b>.env</b>.
                 </li>
                 <li>
-                  <b>No executável Windows (.exe):</b> edite o arquivo <b>release\.env</b> ao lado do <b>Webtoon Studio.exe</b> e reinicie o programa (sem recompilar).
+                  <b>No app web:</b> abra <b>Settings &gt; Secrets</b> e adicione ou altere as variáveis acima.
                 </li>
               </ul>
               <div className="pt-1 flex items-start justify-between gap-3">
                 <pre className="flex-1 rounded bg-[#1e2126] text-[#e5e7eb] px-3 py-2 text-[11px] font-mono-num leading-relaxed overflow-x-auto">
-                  {ENV_TEMPLATE}
+                  {KEYS_TXT_TEMPLATE}
                 </pre>
                 <button
                   type="button"
@@ -375,23 +423,57 @@ export function SettingsModal({
                   <label className="block text-xs font-semibold text-[#484e57] mb-1.5">
                     Voz padrão
                   </label>
-                  <select
-                    value={prefs.defaultVoiceId}
-                    onChange={(e) => updatePrefs({ defaultVoiceId: e.target.value })}
-                    className="studio-input w-full px-3 py-2 text-xs"
-                  >
-                    {prefs.defaultVoiceProvider === "openai"
-                      ? OPENAI_DEFAULT_VOICES.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.label}
-                          </option>
-                        ))
-                      : GEMINI_VOICES.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.name} — {v.tone}
-                          </option>
-                        ))}
-                  </select>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={prefs.defaultVoiceId}
+                      onChange={(e) => updatePrefs({ defaultVoiceId: e.target.value })}
+                      className="studio-input flex-1 min-w-0 px-3 py-2 text-xs"
+                    >
+                      {prefs.defaultVoiceProvider === "openai"
+                        ? OPENAI_DEFAULT_VOICES.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))
+                        : GEMINI_VOICES.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name} — {v.tone}
+                            </option>
+                          ))}
+                    </select>
+                    <VoicePreviewButton
+                      voiceId={
+                        prefs.defaultVoiceProvider === "openai"
+                          ? prefs.defaultVoiceId.startsWith("openai:")
+                            ? prefs.defaultVoiceId
+                            : "openai:onyx"
+                          : GEMINI_VOICES.some((v) => v.id === prefs.defaultVoiceId)
+                          ? prefs.defaultVoiceId
+                          : "Kore"
+                      }
+                      voiceName={
+                        prefs.defaultVoiceProvider === "openai"
+                          ? OPENAI_DEFAULT_VOICES.find((v) => v.id === prefs.defaultVoiceId)?.label ||
+                            "Onyx"
+                          : GEMINI_VOICES.find((v) => v.id === prefs.defaultVoiceId)?.name || "Kore"
+                      }
+                      provider={prefs.defaultVoiceProvider}
+                      language="pt"
+                      voiceDirection={project.voiceDirection}
+                      disabled={
+                        prefs.defaultVoiceProvider === "openai"
+                          ? !capabilities.openAiReady
+                          : !capabilities.geminiReady
+                      }
+                      disabledReason={
+                        prefs.defaultVoiceProvider === "openai"
+                          ? "Configure OPENAI_API_KEY em chaves_api.txt ou Settings > Secrets para ouvir a prévia."
+                          : "Configure GEMINI_API_KEY em chaves_api.txt ou Settings > Secrets para ouvir a prévia."
+                      }
+                      onToast={onToast}
+                      compact
+                    />
+                  </div>
                 </div>
               )}
 
