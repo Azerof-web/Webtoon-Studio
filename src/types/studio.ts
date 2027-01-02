@@ -193,6 +193,15 @@ export interface BubbleBox {
   text?: string;
 }
 
+export interface SceneCropRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  pageWidth: number;
+  pageHeight: number;
+}
+
 export interface SceneItem {
   id: string;
   pageId: string;
@@ -207,6 +216,7 @@ export interface SceneItem {
   scripts: Partial<Record<LangCode, string>>;
   sourceHashes: Partial<Record<LangCode, string>>;
   detectedBubbles?: BubbleBox[];
+  sourceCrop?: SceneCropRect;
 }
 
 export interface SceneAudio {

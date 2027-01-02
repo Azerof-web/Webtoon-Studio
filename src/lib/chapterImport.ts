@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import {
   naturalCompare,
   type ChapterPage,
+  type SceneCropRect,
   type SceneItem,
 } from "../types/studio";
 
@@ -178,6 +179,14 @@ export async function slicePageIntoScenes(
         use: true,
         scripts: {},
         sourceHashes: {},
+        sourceCrop: {
+          x: 0,
+          y: 0,
+          w,
+          h,
+          pageWidth: w,
+          pageHeight: h,
+        },
       },
     ];
   }
@@ -258,6 +267,14 @@ export async function slicePageIntoScenes(
       use: true,
       scripts: {},
       sourceHashes: {},
+      sourceCrop: {
+        x: 0,
+        y: y0,
+        w,
+        h: cropH,
+        pageWidth: w,
+        pageHeight: h,
+      },
     });
   }
 
@@ -292,12 +309,29 @@ export async function splitSceneHorizontally(
   };
 
   const stamp = Date.now().toString(36);
+  const baseCrop = scene.sourceCrop;
+  const topCrop: SceneCropRect | undefined = baseCrop
+    ? {
+        ...baseCrop,
+        h: Math.max(1, Math.round((splitY / h) * baseCrop.h)),
+      }
+    : undefined;
+  const bottomOffset = topCrop ? topCrop.h : 0;
+  const bottomCrop: SceneCropRect | undefined = baseCrop
+    ? {
+        ...baseCrop,
+        y: baseCrop.y + bottomOffset,
+        h: Math.max(1, baseCrop.h - bottomOffset),
+      }
+    : undefined;
+
   const top: SceneItem = {
     ...scene,
     id: `${scene.id}_a${stamp}`,
     originalUrl: makeOrigCrop(0, Math.min(splitY, origImg.naturalHeight)),
     cleanedUrl: makeCrop(0, splitY),
     height: splitY,
+    sourceCrop: topCrop,
   };
   const bottom: SceneItem = {
     ...scene,
@@ -307,8 +341,47 @@ export async function splitSceneHorizontally(
     height: h - splitY,
     scripts: {},
     sourceHashes: {},
+    sourceCrop: bottomCrop,
   };
   return [top, bottom];
+}
+
+/** Recorta uma região específica de uma página original sem corte. */
+export async function cropPageToDataUrl(
+  page: ChapterPage,
+  rect: Pick<SceneCropRect, "x" | "y" | "w" | "h">
+): Promise<{
+  dataUrl: string;
+  width: number;
+  height: number;
+  sourceCrop: SceneCropRect;
+}> {
+  const img = await loadImageElement(page.dataUrl);
+  const pw = img.naturalWidth;
+  const ph = img.naturalHeight;
+  const x = Math.max(0, Math.min(pw - 10, Math.round(rect.x)));
+  const y = Math.max(0, Math.min(ph - 10, Math.round(rect.y)));
+  const w = Math.max(10, Math.min(pw - x, Math.round(rect.w)));
+  const h = Math.max(10, Math.min(ph - y, Math.round(rect.h)));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext("2d")!.drawImage(img, x, y, w, h, 0, 0, w, h);
+
+  return {
+    dataUrl: canvas.toDataURL("image/jpeg", 0.93),
+    width: w,
+    height: h,
+    sourceCrop: {
+      x,
+      y,
+      w,
+      h,
+      pageWidth: pw,
+      pageHeight: ph,
+    },
+  };
 }
 
 /** Cria o capítulo de demonstração usando as 3 artes de manhwa integradas. */
@@ -362,6 +435,14 @@ export async function loadDemoChapter(): Promise<{
       use: true,
       scripts: { pt: asset.scriptPt },
       sourceHashes: {},
+      sourceCrop: {
+        x: 0,
+        y: 0,
+        w: converted.width,
+        h: converted.height,
+        pageWidth: converted.width,
+        pageHeight: converted.height,
+      },
     });
   }
 

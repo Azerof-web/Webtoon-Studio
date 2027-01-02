@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  Crop,
   Download,
   FileArchive,
   ImagePlus,
@@ -17,7 +18,13 @@ import {
   slicePageIntoScenes,
   splitSceneHorizontally,
 } from "../lib/chapterImport";
-import type { ChapterPage, SceneItem, StudioProject } from "../types/studio";
+import type {
+  ChapterPage,
+  SceneCropRect,
+  SceneItem,
+  StudioProject,
+} from "../types/studio";
+import { SceneCropModal } from "./SceneCropModal";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 interface ChapterStageProps {
@@ -48,9 +55,14 @@ export function ChapterStage({
   const [sensitivity, setSensitivity] = useState(10);
   const [minGapPct, setMinGapPct] = useState(8);
   const [minHeightPct, setMinHeightPct] = useState(45);
+  const [cropSceneId, setCropSceneId] = useState<string | null>(null);
 
   const activeCount = project.scenes.filter((s) => s.use).length;
   const cleanedCount = project.scenes.filter((s) => s.isCleaned).length;
+  const cropSceneIndex = cropSceneId
+    ? project.scenes.findIndex((s) => s.id === cropSceneId)
+    : -1;
+  const cropScene = cropSceneIndex >= 0 ? project.scenes[cropSceneIndex] : null;
 
   async function handleFiles(files: FileList | File[]) {
     try {
@@ -234,6 +246,81 @@ export function ChapterStage({
       img.src = dataUrl;
     };
     reader.readAsDataURL(file);
+  }
+
+  function handleApplyCrop(
+    sceneId: string,
+    payload: {
+      pageId: string;
+      pageName: string;
+      originalUrl: string;
+      width: number;
+      height: number;
+      sourceCrop: SceneCropRect;
+    }
+  ) {
+    onUpdateProject((prev) => ({
+      ...prev,
+      scenes: prev.scenes.map((s) =>
+        s.id === sceneId
+          ? {
+              ...s,
+              pageId: payload.pageId,
+              pageName: payload.pageName,
+              originalUrl: payload.originalUrl,
+              cleanedUrl: payload.originalUrl,
+              isCleaned: false,
+              detectedBubbles: undefined,
+              width: payload.width,
+              height: payload.height,
+              sourceCrop: payload.sourceCrop,
+            }
+          : s
+      ),
+    }));
+    onToast("Corte atualizado somente nesta cena.", "ok");
+  }
+
+  function handleDuplicateAsNewScene(
+    afterSceneId: string,
+    payload: {
+      pageId: string;
+      pageName: string;
+      originalUrl: string;
+      width: number;
+      height: number;
+      sourceCrop: SceneCropRect;
+    }
+  ) {
+    const newScene: SceneItem = {
+      id: `${payload.pageId}_m${Date.now().toString(36)}`,
+      pageId: payload.pageId,
+      pageName: payload.pageName,
+      order: 0,
+      originalUrl: payload.originalUrl,
+      cleanedUrl: payload.originalUrl,
+      isCleaned: false,
+      width: payload.width,
+      height: payload.height,
+      use: true,
+      scripts: {},
+      sourceHashes: {},
+      sourceCrop: payload.sourceCrop,
+    };
+    onUpdateProject((prev) => {
+      const idx = prev.scenes.findIndex((s) => s.id === afterSceneId);
+      const copy = [...prev.scenes];
+      if (idx >= 0) {
+        copy.splice(idx + 1, 0, newScene);
+      } else {
+        copy.push(newScene);
+      }
+      return {
+        ...prev,
+        scenes: copy.map((s, i) => ({ ...s, order: i + 1 })),
+      };
+    });
+    onToast("Nova cena criada a partir da página original.", "ok");
   }
 
   return (
@@ -441,7 +528,7 @@ export function ChapterStage({
               Cenas do capítulo
             </h3>
             <span className="text-xs text-[#5a606a]">
-              Ative ou pule cenas com a chave física. Clique em Limpar balões para abrir o editor de inpainting.
+              Clique em Ajustar corte para corrigir uma cena pela página original sem alterar as demais.
             </span>
           </div>
 
@@ -468,8 +555,13 @@ export function ChapterStage({
 
                 <div className="p-3.5 flex flex-col gap-3 flex-1 justify-between">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs text-[#5a606a] truncate">
+                    <div className="text-xs text-[#5a606a] truncate" title={`Origem: ${scene.pageName}`}>
                       {scene.pageName} · <span className="font-mono-num">{scene.width}×{scene.height}</span>
+                      {scene.sourceCrop && scene.sourceCrop.h < scene.sourceCrop.pageHeight ? (
+                        <span className="block font-mono-num text-[10px] text-[#7a818c]">
+                          Origem y: {scene.sourceCrop.y}–{scene.sourceCrop.y + scene.sourceCrop.h}px
+                        </span>
+                      ) : null}
                     </div>
                     <ToggleSwitch
                       checked={scene.use}
@@ -492,6 +584,16 @@ export function ChapterStage({
                       onClick={() => onSelectSceneForClean(scene.id)}
                     >
                       Limpar balões
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-btn p-1.5"
+                      title="Ajustar corte na página original"
+                      aria-label="Ajustar corte na página original"
+                      disabled={project.pages.length === 0}
+                      onClick={() => setCropSceneId(scene.id)}
+                    >
+                      <Crop className="w-3.5 h-3.5 text-[#ee6d00]" />
                     </button>
                     <button
                       type="button"
@@ -544,6 +646,19 @@ export function ChapterStage({
             ))}
           </div>
         </div>
+      )}
+
+      {cropScene && project.pages.length > 0 && (
+        <SceneCropModal
+          scene={cropScene}
+          sceneIndex={cropSceneIndex}
+          pages={project.pages}
+          allScenes={project.scenes}
+          onClose={() => setCropSceneId(null)}
+          onApplyCrop={handleApplyCrop}
+          onDuplicateAsNewScene={handleDuplicateAsNewScene}
+          onToast={onToast}
+        />
       )}
     </div>
   );
