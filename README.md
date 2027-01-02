@@ -16,7 +16,9 @@
 
 ## Overview
 
-**Webtoon Studio** automates the entire workflow behind narrated manhwa/webtoon recap videos — from importing raw chapters and erasing speech-bubble text to directing the script, translating into 7 languages, synthesizing expressive voiceovers, and editing on a drag-and-drop timeline.
+**Webtoon Studio** streamlines the repetitive production work behind narrated manhwa/webtoon videos — slicing chapters, adjusting individual panel crops, cleaning speech-bubble text, syncing scenes and audio on a timeline, and exporting ready-to-publish videos — **while keeping your creative identity front and center**.
+
+Write your own scripts and record/import your own narration whenever you want; optional AI tools (Story Bible, script drafts, translation, bubble detection, and TTS voices) are there solely to speed up the workflow when you need them.
 
 It runs as a **full-stack web application** (React + Express) and can be packaged as a **standalone Windows desktop executable (`.exe`)** with Electron using a single script.
 
@@ -26,24 +28,25 @@ It runs as a **full-stack web application** (React + Express) and can be package
 
 ## Key Features
 
-### 1. Chapter Import & Scene Slicing
+### 1. Chapter Import, Scene Slicing & Per-Scene Manual Crop
 - Import **`.zip` / `.cbz`**, **`.pdf`**, or multiple **image files** in natural reading order.
-- **Automatic variance-based slicing** that splits tall vertical strips into individual panels.
+- **Automatic variance-based slicing** that splits tall vertical strips into individual panels while keeping a reference to each **uncut original source page** and exact crop coordinates (`sourceCrop`).
+- **Interactive per-scene manual crop adjuster**: open the full uncut source page from any scene card, drag or resize the crop box (with neighboring cuts shown as dashed guides), fine-tune pixel coordinates (`X / Y / Width / Height`), view a live preview, and either **apply only to that scene** (preserving scripts, audio, order, and timeline) or **create a new scene from the same page**.
 - Manual horizontal split, scene reordering, image replacement, include/skip toggles, and deletion.
 - Built-in **demo chapter** so you can test the full pipeline right away.
 - Silent **IndexedDB auto-save** plus full **JSON backup export/import**.
 
 ### 2. Speech Bubble Cleaning (Inpainting)
-- **AI Vision-assisted detector** locates speech bubbles, thought bubbles, and caption boxes while preserving background signage.
-- **Local harmonic/diffusion inpainting engine** samples bubble background color automatically (light, dark, and colored bubbles) and erases glyphs without damaging black bubble borders.
-- Manual retouch toolkit: **Magic Wand**, **Rectangle Wipe**, **AI Brush**, **Color Brush** (`Alt + Click` eyedropper), **Restore Brush**, **Edge Trimming**, **Batch Clean**, **Before / After** split slider, Zoom, and Undo / Redo.
-- Offline local detector fallback when no Vision API is available.
+- **AI Vision-assisted detector** locates dialogue inside speech bubbles, thought bubbles, and caption boxes while ignoring SFX, signage, and artwork.
+- **Safe automatic & batch cleaning** uses the same enclosed-stroke logic as the manual Magic Wand — checking border uniformity, ignoring artwork connected to box edges, skipping floating text over faces/scenery, and **preserving scenes you already cleaned manually** (with full **Undo / Redo** support).
+- **Improved offline local detector** requires low-saturation white regions with multiple small enclosed dark strokes to prevent false positives on skin, skies, or clothing.
+- Manual retouch toolkit: **Magic Wand**, **Rectangle Wipe**, **AI Brush**, **Color Brush** (`Alt + Click` eyedropper), **Restore Brush**, **Edge Trimming**, **Before / After** split slider, Zoom, and Undo / Redo.
 
 ### 3. Script Generation, Director & Multi-Language Translation
-- **Two-pass AI storytelling**:
-  - *Pass 1 (Story Bible)* reads the chapter in order to maintain consistent **characters**, **glossary**, **running summary**, and **open questions**.
-  - *Pass 2 (Narration Script)* writes scene-by-scene narration strictly grounded in the panels and Story Bible.
-- **Narration Director**: take full creative control over how the narrator writes and performs.
+- **Write freely or use optional two-pass AI storytelling**:
+  - *Pass 1 (Story Bible)* reads the **full uncut original pages** in order to track **characters**, **glossary**, **running summary**, and **open questions**.
+  - *Pass 2 (Narration Script)* receives both the full page context and the original cropped scenes (before bubble cleaning) so dialogue remains readable.
+- **Narration Director**: keep your channel's own voice and storytelling identity.
   - Built-in presets: **Cronista de Impacto** (default high-momentum storytelling identity), **Cinema Sombrio**, and **Ágil para Shorts**.
   - Custom **script instructions** and dedicated **voice direction** (sent directly to TTS models to steer delivery).
   - Import and export custom Director profiles as **`.txt` / `.md`** files.
@@ -51,12 +54,15 @@ It runs as a **full-stack web application** (React + Express) and can be package
 - Per-scene **AI rewrite** respecting your active Director profile.
 - Incremental **SHA-1 cached translation** into **7 languages**: Portuguese (`PT`), English (`EN`), Spanish (`ES`), French (`FR`), Italian (`IT`), German (`DE`), and Japanese (`JA`).
 
-### 4. Narration & Voice Engines
+### 4. Narration, Voice Preview & Voice Engines
+- **Live Voice Preview** button next to the voice selector in both **Narration** and **Settings**:
+  - Plays a cinematic sample line in the active language using your current **Director** voice direction.
+  - Caches generated samples in memory for instant replay without extra API calls, uses free native ElevenLabs `preview_url` clips when available, and stops automatically when switching voices.
 - **Gemini TTS (built-in, free tier)** via `gemini-3.8-flash-lite-tts` (`Kore`, `Puck`, `Charon`, `Fenrir`, `Zephyr`).
 - Optional **ElevenLabs** (`ELEVENLABS_API_KEY`) — automatically loads your account voices with configurable stability and seed.
 - Optional **OpenAI TTS** (`OPENAI_API_KEY`) — `gpt-4o-mini-tts` honoring your active **voice direction**.
 - **SHA-1 audio cache** skips unchanged lines during batch synthesis.
-- **Manual audio import** per scene (always takes priority over generated audio).
+- **Manual audio import** per scene (always takes priority over generated audio — ideal when recording your own voice).
 
 ### 5. Timeline Editor & Video Export
 - Real-time preview and Canvas export in **`16:9` (YouTube)** or **`9:16` (Shorts / Reels)**.
@@ -68,8 +74,8 @@ It runs as a **full-stack web application** (React + Express) and can be package
 
 ### 6. Studio Settings
 - Live server-side status check for Gemini, ElevenLabs, and OpenAI TTS.
-- Copyable `.env` template (placeholder names only — no secrets exposed).
-- Adjustable **Gemini reasoning depth** (`low` / `minimal`), **image analysis resolution** (`720px` / `900px` / `1200px`), default video format, default pause between scenes, default voice provider/voice, and ElevenLabs stability & seed.
+- **Easy local API key file (`chaves_api.txt`)** for the Windows desktop `.exe`: one-click **Open `chaves_api.txt` (Notepad)** button inside Settings, automatic hot-reload when clicking **Refresh status** (no app restart needed), and copyable placeholder template.
+- Adjustable **Gemini reasoning depth** (`low` / `minimal`), **image analysis resolution** (`720px` / `900px` / `1200px`), default video format, default pause between scenes, default voice provider/voice (with inline **Preview**), and ElevenLabs stability & seed.
 
 ---
 
@@ -132,9 +138,10 @@ On a Windows PC with **Node.js 22 LTS** installed:
 2. Double-click **`criar_exe.bat`**.
    - Installs dependencies, `electron`, and `electron-builder`.
    - Builds the web UI (`dist/`) and bundles the embedded Express server (`dist-server/server.mjs`).
-   - Outputs both the **portable `.exe`** and the **NSIS installer** into `release\`, and copies `.env` to `release\.env`.
-3. Open **`release\.env`** in Notepad and add your `GEMINI_API_KEY` (and optional `ELEVENLABS_API_KEY` / `OPENAI_API_KEY`). No rebuild is needed when changing keys.
-4. Launch **`Webtoon Studio 1.0.0.exe`** (or run the installer).
+   - Outputs both the **portable `.exe`** and the **NSIS installer** into `release\`, and copies `chaves_api.txt` (from `chaves_api.example.txt`) into `release\`.
+3. Open **`release\chaves_api.txt`** in Notepad (or click **Settings → Open `chaves_api.txt` (Notepad)** inside the app) and paste your `GEMINI_API_KEY` (and optional `ELEVENLABS_API_KEY` / `OPENAI_API_KEY`).
+4. Save (`Ctrl+S`) and click **Refresh status** — keys hot-reload immediately with **no rebuild or restart required**.
+5. Launch **`Webtoon Studio 1.0.0.exe`** (or run the installer).
 
 If any step fails on Windows, check **`build_exe.log`** in the project root (the script also prints the last 30 lines automatically).
 
@@ -142,20 +149,20 @@ If any step fails on Windows, check **`build_exe.log`** in the project root (the
 
 ## How to Use
 
-1. **Chapter** — Import a `.zip`/`.cbz`, `.pdf`, or images (or click the demo chapter button). Adjust slice sensitivity if needed, split/reorder panels, and toggle which scenes are active.
-2. **Clean** — Run AI bubble detection + batch clean, or touch up any speech bubble manually with the Magic Wand, Rectangle, AI Brush, Color Brush (`Alt+Click` eyedropper), or Restore Brush. Verify results with the **Before / After** slider.
-3. **Script** — Open **Director** to choose a preset or write/upload your own narration style and voice direction. Click **Generate story bible and script**, review the Story Bible and lines, apply emotion tags or per-scene AI rewrites, and translate pending lines to any of the 7 languages.
-4. **Narration** — Pick your language and voice (Gemini TTS, ElevenLabs, or OpenAI TTS), click **Narrate all active scenes**, preview clips, or upload custom audio files to override specific scenes.
+1. **Chapter** — Import a `.zip`/`.cbz`, `.pdf`, or images (or click the demo chapter button). Use the crop icon (**Adjust crop**) on any scene card to re-frame from its uncut original page without affecting other scenes, split/reorder panels, and toggle which scenes are active.
+2. **Clean** — Run safe **Auto-clean** / **Batch clean** (preserves already-cleaned scenes and protects faces/scenery), or touch up any speech bubble manually with the Magic Wand, Rectangle, AI Brush, Color Brush (`Alt+Click` eyedropper), or Restore Brush. Verify results with the **Before / After** slider.
+3. **Script** — Write your own script directly, or open **Director** to choose a preset / upload a `.txt` style guide and run the optional **Generate story bible and script**. Add emotion tags, rewrite individual scenes, or translate pending lines to any of the 7 languages.
+4. **Narration** — Pick your language and voice (Gemini TTS, ElevenLabs, or OpenAI TTS), click **Preview** to audition the voice with your active Director tone, click **Narrate all active scenes**, or upload your own recorded audio files to override specific scenes.
 5. **Editor** — Choose `16:9` or `9:16`, drag video clips to reorder, drag right edges to adjust durations, drag narration clips horizontally to fix timing or click **Align without overlap**, add optional background music/SFX, preview playback, and export your final video.
 
 ---
 
 ## Security & Privacy
 
-- All API keys stay strictly on the server (`process.env` in web hosting, or `release\.env` next to the Windows `.exe`).
-- Private keys are **never** stored in browser storage or rendered inside UI input fields.
-- `.gitignore` excludes `.env*` (except `.env.example`), `*.pem`, `*.key`, `*.log`, `dist/`, `dist-server/`, and `release/`.
-- Incoming API parameters (reasoning level, stability, seed, text lengths) are validated and clamped on the server.
+- All API keys stay strictly on the server (`process.env` in web hosting, or local `chaves_api.txt` / `.env` next to the Windows `.exe`).
+- Private keys are **never** stored in browser storage, sent to the renderer, or rendered inside UI input fields.
+- `.gitignore` excludes `.env*` (except `.env.example`), `chaves_api.txt`, `*.pem`, `*.key`, `*.log`, `dist/`, `dist-server/`, and `release/`.
+- Incoming API parameters (reasoning level, stability, seed, text lengths) and detected bubble bounding boxes are validated and clamped on the server.
 
 ---
 
@@ -172,9 +179,10 @@ If any step fails on Windows, check **`build_exe.log`** in the project root (the
 │   ├── App.tsx           # App shell and navigation
 │   └── index.css         # Tailwind CSS v4 industrial design tokens
 ├── server.ts             # Express backend & AI / TTS proxy routes
-├── criar_exe.bat         # One-click Windows executable builder
-├── electron-builder.json # Electron Builder configuration (portable + NSIS)
-└── .env.example          # Environment variable template (no secrets)
+├── criar_exe.bat          # One-click Windows executable builder
+├── electron-builder.json  # Electron Builder configuration (portable + NSIS)
+├── chaves_api.example.txt # Plain-text API keys template for Windows (no secrets)
+└── .env.example           # Environment variable template (no secrets)
 ```
 
 ---
