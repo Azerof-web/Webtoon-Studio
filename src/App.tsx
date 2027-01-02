@@ -46,7 +46,7 @@ export default function App() {
   const [directorSignal, setDirectorSignal] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [capabilities, setCapabilities] = useState<Capabilities>({
-    geminiReady: true,
+    geminiReady: false,
     elevenLabsReady: false,
     openAiReady: false,
     ttsEngine: "gemini-3.8-flash-lite-tts",

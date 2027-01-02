@@ -472,6 +472,13 @@ export function ScriptStage({
 
   async function handleRewriteScene() {
     if (!selectedScene) return;
+    if (!geminiReady) {
+      onToast(
+        "A API Gemini não está configurada neste site publicado. Você pode editar o texto manualmente normalmente ou usar o app desktop com chaves_api.txt.",
+        "info"
+      );
+      return;
+    }
     if (!rewritePrompt.trim()) {
       onToast("Digite um pedido para a IA reescrever.", "info");
       return;

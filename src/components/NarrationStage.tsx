@@ -194,7 +194,24 @@ export function NarrationStage({
     };
   }
 
+  function ensureVoiceProviderReady(): boolean {
+    if (currentVoiceObj.provider === "elevenlabs" && !elevenLabsReady) {
+      onToast("ElevenLabs não está configurada neste servidor. Você pode importar seu próprio áudio normalmente.", "info");
+      return false;
+    }
+    if (currentVoiceObj.provider === "openai" && !openAiReady) {
+      onToast("OpenAI TTS não está configurada neste servidor. Você pode importar seu próprio áudio normalmente.", "info");
+      return false;
+    }
+    if (currentVoiceObj.provider === "gemini" && !geminiReady) {
+      onToast("A API Gemini não está configurada neste site publicado. Você ainda pode importar seu próprio áudio em cada cena ou usar o app desktop com chaves_api.txt.", "info");
+      return false;
+    }
+    return true;
+  }
+
   async function handleGenerateOne(scene: SceneItem) {
+    if (!ensureVoiceProviderReady()) return;
     try {
       onBusyChange(`Gerando narração (${currentVoiceObj.name})...`);
       const audio = await synthesizeScene(scene, true);
@@ -215,6 +232,7 @@ export function NarrationStage({
   }
 
   async function handleGenerateAll() {
+    if (!ensureVoiceProviderReady()) return;
     const active = project.scenes.filter(
       (s) => s.use && Boolean(s.scripts[activeLang]?.trim())
     );

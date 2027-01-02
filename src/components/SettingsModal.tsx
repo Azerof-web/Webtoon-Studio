@@ -268,10 +268,13 @@ export function SettingsModal({
               </div>
               <ul className="space-y-1 text-[11px] leading-relaxed list-disc list-inside text-[#474d56]">
                 <li>
+                  <b>No site publicado (sem chaves):</b> você pode importar capítulos, ajustar recortes, limpar balões localmente, escrever o roteiro manualmente, subir seus próprios áudios e exportar o vídeo completo sem nenhuma API.
+                </li>
+                <li>
                   <b>No executável Windows (.exe):</b> abra o arquivo comum <b>chaves_api.txt</b> (ao lado do <b>Webtoon Studio.exe</b>) no Bloco de Notas, cole suas chaves, salve (<b>Ctrl+S</b>) e clique em <b>Atualizar status</b> — sem precisar reiniciar nem mexer em <b>.env</b>.
                 </li>
                 <li>
-                  <b>No app web:</b> abra <b>Settings &gt; Secrets</b> e adicione ou altere as variáveis acima.
+                  <b>No app web (servidor próprio):</b> defina as variáveis acima em <b>Settings &gt; Secrets</b>.
                 </li>
               </ul>
               <div className="pt-1 flex items-start justify-between gap-3">
