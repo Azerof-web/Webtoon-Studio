@@ -96,7 +96,6 @@ export function ScriptStage({
   const styleUploadRef = useRef<HTMLInputElement>(null);
   const directorPanelRef = useRef<HTMLDivElement>(null);
   const isRunningRef = useRef(false);
-  const abortRef = useRef<AbortController | null>(null);
 
   const prefs = { ...DEFAULT_API_PREFS, ...(project.apiPrefs || {}) };
   const activeDirectorName = project.directorName || DEFAULT_DIRECTOR_NAME;
@@ -224,7 +223,6 @@ export function ScriptStage({
     }
 
     const controller = new AbortController();
-    abortRef.current = controller;
     isRunningRef.current = true;
     setIsGenerating(true);
     onBusyCancelChange?.(() => controller.abort());
@@ -238,13 +236,20 @@ export function ScriptStage({
       const allPages =
         project.pages.length > 0
           ? project.pages
-          : project.scenes.map((s) => ({
-              id: s.id,
-              name: s.pageName,
-              dataUrl: s.originalUrl,
-              width: s.width,
-              height: s.height,
-            }));
+          : Array.from(
+              new Map(
+                project.scenes.map((s) => [
+                  s.pageName,
+                  {
+                    id: s.id,
+                    name: s.pageName,
+                    dataUrl: s.originalUrl,
+                    width: s.width,
+                    height: s.height,
+                  },
+                ])
+              ).values()
+            );
 
       const alreadyRead = new Set(currentBible.paginasLidas || []);
       const pagesToRead = allPages.filter((pg) => !alreadyRead.has(pg.name));
@@ -370,7 +375,6 @@ export function ScriptStage({
       }
     } finally {
       isRunningRef.current = false;
-      abortRef.current = null;
       setIsGenerating(false);
       onBusyCancelChange?.(null);
       onBusyChange(null);
@@ -405,7 +409,6 @@ export function ScriptStage({
     }
 
     const controller = new AbortController();
-    abortRef.current = controller;
     isRunningRef.current = true;
     setIsGenerating(true);
     onBusyCancelChange?.(() => controller.abort());
@@ -463,7 +466,6 @@ export function ScriptStage({
       }
     } finally {
       isRunningRef.current = false;
-      abortRef.current = null;
       setIsGenerating(false);
       onBusyCancelChange?.(null);
       onBusyChange(null);

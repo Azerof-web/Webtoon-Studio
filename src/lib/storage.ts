@@ -1,4 +1,4 @@
-import { createEmptyProject, type StudioProject } from "../types/studio";
+import { DEFAULT_API_PREFS, createEmptyProject, type StudioProject } from "../types/studio";
 
 const DB_NAME = "webtoon-studio-db";
 const DB_VERSION = 1;
@@ -48,17 +48,6 @@ export async function saveProject(project: StudioProject): Promise<void> {
   });
 }
 
-export async function clearProject(id = "proj_main"): Promise<void> {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readwrite");
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
-}
-
 export function exportProjectToJsonFile(project: StudioProject): void {
   const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -84,10 +73,14 @@ export async function importProjectFromJsonFile(file: File): Promise<StudioProje
     ...parsed,
     id: "proj_main",
     updatedAt: Date.now(),
+    apiPrefs: { ...DEFAULT_API_PREFS, ...(parsed.apiPrefs || {}) },
     bible: { ...base.bible, ...(parsed.bible || {}) },
     timeline: {
       clips: Array.isArray(parsed.timeline?.clips) ? parsed.timeline.clips : [],
       extras: Array.isArray(parsed.timeline?.extras) ? parsed.timeline.extras : [],
+      narrationStarts: parsed.timeline?.narrationStarts
+        ? { ...parsed.timeline.narrationStarts }
+        : undefined,
     },
   };
 }

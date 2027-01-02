@@ -109,6 +109,10 @@ export default function App() {
     []
   );
 
+  const handleBusyCancelChange = useCallback((fn: (() => void) | null) => {
+    setBusyCancel(() => fn);
+  }, []);
+
   const handleSelectSceneForClean = useCallback((sceneId: string) => {
     setSelectedCleanId(sceneId);
     setActiveTab("limpar");
@@ -243,7 +247,7 @@ export default function App() {
                 onUpdateProject={updateProject}
                 onToast={pushToast}
                 onBusyChange={setBusyLabel}
-                onBusyCancelChange={(fn) => setBusyCancel(() => fn)}
+                onBusyCancelChange={handleBusyCancelChange}
                 geminiReady={capabilities.geminiReady}
                 directorOpenSignal={directorSignal}
               />

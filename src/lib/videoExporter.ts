@@ -106,7 +106,7 @@ export function drawSceneFrame(
   const iw = img.naturalWidth || 1;
   const ih = img.naturalHeight || 1;
 
-  // Fundo espelhado desfocado e levemente escurecido (idêntico ao conceito do video.py)
+  // Fundo espelhado desfocado e levemente escurecido
   ctx.save();
   ctx.filter = "blur(18px) brightness(0.72)";
   const bgScale = Math.max(w / iw, h / ih) * 1.12;
@@ -406,7 +406,9 @@ export async function exportTimelineVideo(params: {
     const onAbort = () => {
       if (finished) return;
       finished = true;
-      recorder.stop();
+      if (recorder.state !== "inactive") {
+        recorder.stop();
+      }
       cleanup();
       reject(new Error("Exportação cancelada."));
     };
@@ -428,6 +430,7 @@ export async function exportTimelineVideo(params: {
     recorder.onerror = () => {
       if (finished) return;
       finished = true;
+      signal?.removeEventListener("abort", onAbort);
       cleanup();
       reject(new Error("Erro durante a gravação do vídeo."));
     };

@@ -16,7 +16,7 @@ let cachedAi: GoogleGenAI | null = null;
 let cachedAudioAi: GoogleGenAI | null = null;
 
 function getAi(): GoogleGenAI {
-  const key = process.env.GEMINI_API_KEY || "";
+  const key = getEffectiveGeminiKey();
   if (!cachedAi || key !== cachedGeminiKey) {
     cachedGeminiKey = key;
     cachedAi = new GoogleGenAI({
@@ -34,7 +34,7 @@ function getAi(): GoogleGenAI {
 
 // Gemini TTS exige apiVersion: "v1beta"
 function getAudioAi(): GoogleGenAI {
-  const key = process.env.GEMINI_API_KEY || "";
+  const key = getEffectiveGeminiKey();
   if (!cachedAudioAi || key !== cachedGeminiKey) {
     getAi();
   }
@@ -299,7 +299,7 @@ async function startServer() {
         images: string[];
       };
 
-      if (!process.env.GEMINI_API_KEY) {
+      if (!getEffectiveGeminiKey()) {
         return res.status(400).json({ error: "GEMINI_API_KEY não configurada no servidor." });
       }
       if (!Array.isArray(images) || images.length === 0) {
@@ -400,7 +400,7 @@ async function startServer() {
         thinkingLevel?: "minimal" | "low";
       };
 
-      if (!process.env.GEMINI_API_KEY) {
+      if (!getEffectiveGeminiKey()) {
         return res.status(400).json({ error: "GEMINI_API_KEY não configurada no servidor." });
       }
       if (!Array.isArray(sceneImages) || sceneImages.length === 0) {
@@ -478,7 +478,7 @@ async function startServer() {
         thinkingLevel?: "minimal" | "low";
       };
 
-      if (!process.env.GEMINI_API_KEY) {
+      if (!getEffectiveGeminiKey()) {
         return res.status(400).json({ error: "GEMINI_API_KEY não configurada no servidor." });
       }
       if (!instruction?.trim()) {
@@ -540,7 +540,7 @@ async function startServer() {
         glossary?: Record<string, string>;
       };
 
-      if (!process.env.GEMINI_API_KEY) {
+      if (!getEffectiveGeminiKey()) {
         return res.status(400).json({ error: "GEMINI_API_KEY não configurada no servidor." });
       }
       if (!Array.isArray(lines) || lines.length === 0) {
@@ -593,7 +593,7 @@ async function startServer() {
   app.post("/api/detect-bubbles", async (req, res) => {
     try {
       const { image } = req.body as { image: string };
-      if (!process.env.GEMINI_API_KEY) {
+      if (!getEffectiveGeminiKey()) {
         return res.status(400).json({ error: "GEMINI_API_KEY não configurada no servidor." });
       }
       if (!image) {
@@ -697,7 +697,7 @@ async function startServer() {
         language?: string;
         voiceDirection?: string;
       };
-      if (!process.env.GEMINI_API_KEY) {
+      if (!getEffectiveGeminiKey()) {
         return res.status(400).json({ error: "GEMINI_API_KEY não configurada no servidor." });
       }
       if (!text?.trim()) {
@@ -746,7 +746,7 @@ async function startServer() {
 
   // Integração ElevenLabs opcional (quando ELEVENLABS_API_KEY estiver configurada no servidor)
   app.get("/api/elevenlabs/voices", async (_req, res) => {
-    const key = process.env.ELEVENLABS_API_KEY;
+    const key = getEffectiveElevenKey();
     if (!key) {
       return res.json({ voices: [], configured: false });
     }
@@ -780,7 +780,7 @@ async function startServer() {
   });
 
   app.post("/api/elevenlabs/tts", async (req, res) => {
-    const key = process.env.ELEVENLABS_API_KEY;
+    const key = getEffectiveElevenKey();
     if (!key) {
       return res.status(400).json({
         error: "ElevenLabs não configurada. Defina ELEVENLABS_API_KEY em chaves_api.txt (desktop) ou em Settings > Secrets (web).",
@@ -832,7 +832,7 @@ async function startServer() {
 
   // Integração OpenAI TTS opcional (quando OPENAI_API_KEY estiver configurada no servidor ou .env)
   app.post("/api/openai/tts", async (req, res) => {
-    const key = process.env.OPENAI_API_KEY;
+    const key = getEffectiveOpenAiKey();
     if (!key) {
       return res.status(400).json({
         error: "OpenAI TTS não configurada. Defina OPENAI_API_KEY em chaves_api.txt (desktop) ou em Settings > Secrets (web).",

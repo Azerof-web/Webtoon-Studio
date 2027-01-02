@@ -18,6 +18,8 @@ Este projeto já vem com Electron (`electron/main.cjs`), `electron-builder.json`
    - `OPENAI_API_KEY` (opcional)
    Depois salve (`Ctrl+S`) e clique em **Atualizar status** — não precisa nem reiniciar o programa!
 5. Dê dois cliques no **`Webtoon Studio 1.0.0.exe`** (portátil) ou instale usando **`Webtoon Studio Setup 1.0.0.exe`**.
+   - O executável portátil lê automaticamente o **`chaves_api.txt`** na mesma pasta real do `.exe` (suportando UTF-8 com ou sem BOM).
+   - Se a versão instalada estiver em uma pasta somente leitura (como `Program Files`), o arquivo é salvo em `%APPDATA%\Webtoon Studio\chaves_api.txt`.
 
 ## Se algo der errado
 O script grava todo o histórico em **`build_exe.log`** na mesma pasta e mostra as últimas linhas na tela. Basta copiar essas linhas se precisar de ajuda!

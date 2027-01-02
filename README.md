@@ -122,7 +122,9 @@ It runs as a **full-stack web application** (React + Express) and can be package
    ELEVENLABS_API_KEY=""
    OPENAI_API_KEY=""
    APP_URL="http://localhost:3000"
+   ALLOW_WEB_API_KEYS="true"
    ```
+   *(Set `ALLOW_WEB_API_KEYS="true"` only on your private local/self-hosted server. Leave it unset on public websites so visitors cannot use your API keys.)*
 
 4. **Start the development server**
    ```bash
@@ -137,6 +139,7 @@ It runs as a **full-stack web application** (React + Express) and can be package
 | `npm run dev` | Starts Express + Vite middleware dev server on port `3000`. |
 | `npm run build` | Builds the frontend bundle into `dist/`. |
 | `npm run build:server` | Bundles `server.ts` into `dist-server/server.mjs` via `esbuild`. |
+| `npm start` | Runs the compiled production server (`dist-server/server.mjs`). |
 | `npm run lint` | Runs TypeScript type checking (`tsc --noEmit`). |
 | `npm run dist:win` | Builds frontend + server and packages the Windows `.exe` via Electron Builder. |
 
@@ -152,6 +155,7 @@ On a Windows PC with **Node.js 22 LTS** installed:
    - Builds the web UI (`dist/`) and bundles the embedded Express server (`dist-server/server.mjs`).
    - Outputs both the **portable `.exe`** and the **NSIS installer** into `release\`, and copies `chaves_api.txt` (from `chaves_api.example.txt`) into `release\`.
 3. Open **`release\chaves_api.txt`** in Notepad (or click **Settings → Open `chaves_api.txt` (Notepad)** inside the app) and paste your `GEMINI_API_KEY` (and optional `ELEVENLABS_API_KEY` / `OPENAI_API_KEY`).
+   - The portable `.exe` reads `chaves_api.txt` directly from the folder where the `.exe` lives (`PORTABLE_EXECUTABLE_DIR`), ignores UTF-8 BOM marks, and falls back to `%APPDATA%\Webtoon Studio\chaves_api.txt` if installed in a read-only folder.
 4. Save (`Ctrl+S`) and click **Refresh status** — keys hot-reload immediately with **no rebuild or restart required**.
 5. Launch **`Webtoon Studio 1.0.0.exe`** (or run the installer).
 
@@ -171,7 +175,9 @@ If any step fails on Windows, check **`build_exe.log`** in the project root (the
 
 ## Security & Privacy
 
-- All API keys stay strictly on the server (`process.env` in web hosting, or local `chaves_api.txt` / `.env` next to the Windows `.exe`).
+- All API keys stay strictly on the server (`process.env` in private web hosting, or local `chaves_api.txt` / `.env` next to the Windows `.exe`).
+- **Public-web protection**: server AI/TTS endpoints are blocked (`HTTP 403`) by default on web deployments unless `ALLOW_WEB_API_KEYS=true` is explicitly set (or running inside the Electron desktop `.exe`), so public visitors can still use all manual/local tools without consuming your keys.
+- API error details shown to the user sanitize any key-like tokens (`AIza...`, `sk-...`).
 - Private keys are **never** stored in browser storage, sent to the renderer, or rendered inside UI input fields.
 - `.gitignore` excludes `.env*` (except `.env.example`), `chaves_api.txt`, `*.pem`, `*.key`, `*.log`, `dist/`, `dist-server/`, and `release/`.
 - Incoming API parameters (reasoning level, stability, seed, text lengths) and detected bubble bounding boxes are validated and clamped on the server.
@@ -182,7 +188,7 @@ If any step fails on Windows, check **`build_exe.log`** in the project root (the
 
 ```text
 ├── electron/             # Electron main process, preload script, and app icons (.png / .ico)
-├── public/               # Static icon + promo assets (demo GIF & full HD 16:9 MP4)
+├── public/               # Static icon, favicon.ico, and promo assets (demo GIF & full HD 16:9 MP4)
 ├── scripts/              # Cross-platform server bundler (build-server.mjs)
 ├── src/
 │   ├── components/       # Workflow stages, Settings modal, and shared UI controls
